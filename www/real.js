@@ -293,7 +293,7 @@ async function readProduct(url){
 }
 /* 개발자 기록 */
 const LOGK="archive-devlog";
-function devLog(e){try{const L=JSON.parse(localStorage.getItem(LOGK)||"[]");L.unshift({t:Date.now(),...e});localStorage.setItem(LOGK,JSON.stringify(L.slice(0,150)))}catch(x){}}
+function devLog(e){if((e.k==="fail"||e.k==="err")&&/Unable to resolve host|Failed to connect|timed? ?out|timeout|Network ?Error|ENOTFOUND|connection (abort|reset|refused)|인터넷/i.test(String(e.msg||"")))e={...e,k:"net"};try{const L=JSON.parse(localStorage.getItem(LOGK)||"[]");L.unshift({t:Date.now(),...e});localStorage.setItem(LOGK,JSON.stringify(L.slice(0,150)))}catch(x){}}
 const _readProduct=readProduct;
 readProduct=async function(url){const t0=Date.now();let host="";try{host=new URL(url).hostname.replace(/^www\.|^m\./,"")}catch(e){}
   try{const P=await _readProduct(url);devLog({k:"ok",host,url,ms:Date.now()-t0,msg:[P.src.join("+")||"정보 없음",P.stock?"재고 "+Object.keys(P.stock).length+"개":"",P.images.length?"사진 "+P.images.length:"",P.chart?"실측표":""].filter(Boolean).join(" · ")});return P}
@@ -365,7 +365,7 @@ async function refreshItem(it,quiet){
         if(P.currency&&!/KRW/i.test(P.currency)&&P.price!=null){try{const fx=await fxRates();const code=String(P.currency).toUpperCase();if(fx.r[code]){P.price=window.archiveFx.conv(+P.price,code,"KRW",fx.r);P.currency="KRW";s.note="해외 공식몰 가격을 원화로 바꿨어요"}}catch(e){}}}
       if(isOfficialSeller(it,s)){const fp=fmtPrice(P.price,P.currency);if(fp&&it.kind==="wish"&&it.price!==fp){it.price=fp;it.upd=Date.now()}
         if(P.chart&&P.chart.rows&&P.chart.rows.length&&(!it.chart||it.chartGen||it.chartSrc!=="official")){it.chart=P.chart;it.chartGen=false;it.chartSrc="official";it.upd=Date.now()}}const before={...(s.stock||{})},bp=s.price;
-      const wasClosed=s.closed;if(P.mto){s.mto=true;s.closed=!!P.closed}if(s.mto&&!quiet&&wasClosed!==undefined&&wasClosed!==s.closed)toast(`${s.shop}: ${s.closed?"주문이 마감됐어요":"주문이 다시 열렸어요"}`);s.price=fmtPrice(P.price,P.currency)||s.price;if(P.stockBy){s.stockBy=P.stockBy;if(P.colors&&!it.optColors)it.optColors=P.colors}if(P.stock||P.stockBy)s.stock=stockFor(P,it.optColor)||P.stock;s.checked=stamp();s.ckAt=Date.now();s.warn=P.whole==="out"?"품절로 표시돼요":"";res.push({s,before,bp,ok:true})}
+      const wasClosed=s.closed;if(P.mto){s.mto=true;s.closed=!!P.closed}if(s.mto&&!quiet&&wasClosed!==undefined&&wasClosed!==s.closed)toast(`${s.shop}: ${s.closed?"주문이 마감됐어요":"주문이 다시 열렸어요"}`);s.price=fmtPrice(P.price,P.currency)||s.price;if(P.stockBy){s.stockBy=P.stockBy;if(P.colors&&!it.optColors)it.optColors=P.colors}if(P.stock||P.stockBy)s.stock=stockFor(P,it.optColor)||P.stock;else if(P.whole){delete s.stock;delete s.stockBy}if(P.whole)s.whole=P.whole;s.checked=stamp();s.ckAt=Date.now();s.warn=P.whole==="out"?"품절로 표시돼요":"";res.push({s,before,bp,ok:true})}
     catch(e){res.push({s,ok:false})}}
   if(!quiet){const ok=res.filter(r=>r.ok).length;toast(ok?`${ok}곳 확인했어요 · ${stamp()}`:"판매처 페이지를 읽지 못했어요")}
   return res}
@@ -1646,7 +1646,7 @@ if(typeof openDetail==="function"){const _od0=openDetail;const _od=function(){co
 function logOdd(it){try{const host=(()=>{const s=(it.sellers||[]).find(x=>!noFetch(x.url||""));try{return s?new URL(s.url).hostname:""}catch(e){return ""}})();const w=[];
   if(/\d(?:\.\d)?\s*[만천]\s*$/.test(it.name||"")||String(it.name||"").replace(/[^가-힣A-Za-z]/g,"").length<3)w.push("이름이 이상해요: "+it.name);
   if(it.kind==="wish"&&/^[$¥€£]/.test(it.price||"")&&/[가-힣]/.test(it.brand||""))w.push("국내 브랜드인데 가격이 "+it.price);
-  for(const x of (it.sellers||[]))for(const k of Object.keys(x.stock||{}))if(!/^(XX?S|XX?L|XXXL|[SML]|FREE|F|ONE ?SIZE|\d{1,3}(\.\d)?|US ?\d+(\.5)?)$/i.test(k)){w.push("사이즈 이름이 이상해요: "+k);break}
+  for(const x of (it.sellers||[]))for(const k0 of Object.keys(x.stock||{})){const k=sizeKey(k0);if(!/^(XX?S|XX?L|XXXL|[SML]|FREE|F|ONE ?SIZE|\d{1,3}(\.\d)?|US ?\d+(\.5)?)$/i.test(k)){w.push("사이즈 이름이 이상해요: "+k0);break}}
   w.forEach(m=>devLog({k:"warn",host,msg:m}))}catch(e){}}
 /* 이 기록 이상해요 → 고르고 바로 보내기 */
 document.addEventListener("click",async e=>{const b=e.target.closest("#dtOdd");if(b){const box=$("oddBox");if(box){box.hidden=!box.hidden;return}
@@ -1695,6 +1695,10 @@ async function sendIssues(){const fresh=issueEntries();const ver=String(window.A
     if(fid){try{const t=await (await drive(`drive/v3/files/${fid}?alt=media`,{raw:true},true)).text();const j=JSON.parse(t||"{}");if(j&&Array.isArray(j.issues))box=j}catch(e){}}
     const fixedAt=Date.parse(((f0&&f0.description)||"").match(/fixedAt=(\S+)/)?.[1]||"")||0;
     const map=new Map(box.issues.map(x=>[x.key,x]));
+    /* Claude가 고친 목록(GitHub docs/fixed.json)을 읽어 고침 표시 */
+    try{const fx=JSON.parse(await getText("https://raw.githubusercontent.com/saw94738617-sys/archive-app/main/docs/fixed.json?t="+Date.now()));
+      for(const r of (fx.fixed||[])){const at=Date.parse(r.fixedAt||"")||0;if(!at)continue;
+        for(const x of map.values())if((r.key?x.key===r.key:String(x.msg||"").includes(r.msgHas||"\u0000"))&&x.last<=at&&(x.status!=="fixed"||(x.fixedAt||0)<at)){x.status="fixed";x.fixedAt=at;x.why=r.why||"";x.fixedVer=r.ver||""}}}catch(e){}
     if(fixedAt)for(const x of map.values())if(x.status!=="fixed"&&x.last<=fixedAt){x.status="fixed";x.fixedAt=fixedAt}
     let nNew=0,nAgain=0;
     for(const e of fresh){const o=map.get(e.key);if(!o){map.set(e.key,{...e,ver,status:"open"});nNew++;continue}
@@ -1709,7 +1713,7 @@ async function sendIssues(){const fresh=issueEntries();const ver=String(window.A
     const lines=fresh.sort((a,b)=>b.count-a.count).slice(0,30).map(x=>`- ${x.host||"?"} · ${x.msg}${x.count>1?" (×"+x.count+")":""}${x.url?"\n    "+x.url:""}`);
     if(!lines.length){toast("새 문제가 없어요 · 문제함 연결은 실패했어요");return}
     toast("문제함 연결이 안 돼서 공유 창으로 보낼게요");await shareOut(`[아카이브 문제 보고] ${ver}\n`+lines.join("\n"));try{localStorage.setItem("archive-report-at",String(Date.now()))}catch(e){}}}
-window.archiveIssues={issueKey,issueEntries};
+window.archiveIssues={issueKey,issueEntries,devLog};
 /* 캡처로 넣은 'OO (검색)': 그 앱에서 검색 화면을 열고, 사용자가 상품을 골라 공유하면 진짜 링크로 바뀌어요 */
 document.addEventListener("click",e=>{const b=e.target.closest("[data-linkfix]");if(!b)return;e.preventDefault();const s=recSellers[+b.dataset.linkfix];if(!s)return;
   const nm=s.shop.replace(/\s*\(검색\)$/,"");window.open(s.url,"_blank","noopener");toast(`${nm}에서 상품을 열고 공유 → 아카이브를 누르면 이 자리에 들어가요`)});

@@ -27,6 +27,16 @@ jobs:
           distribution: temurin
           java-version: 21
 
+      # 한 번 받은 그래들 부품을 저장해 두고 다음 빌드에 다시 써요 (빌드 시간 줄이기)
+      - name: 그래들 부품 저장소
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('package.json') }}
+          restore-keys: gradle-${{ runner.os }}-
+
       - name: 안드로이드 SDK 확인
         run: |
           echo "ANDROID_HOME=$ANDROID_HOME"
