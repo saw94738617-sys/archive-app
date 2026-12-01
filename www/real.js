@@ -764,7 +764,7 @@ async function latestRelease(){
 async function checkUpdate(manual){
   if(!NATIVE&&!manual)return;
   try{const R=await latestRelease();const n=+((R.tag_name||"").match(/(\d+)$/)||[0,0])[1];
-    const want=window.ARCHIVE_DEV?/^archive-dev-.*\.apk$/:/^archive-\d.*\.apk$/;
+    const want=window.archiveDesktop?/^Archive-Setup-.*\.exe$/:window.ARCHIVE_DEV?/^archive-dev-.*\.apk$/:/^archive-\d.*\.apk$/;
     const asset=(R.assets||[]).find(a=>want.test(a.name));
     if(n>BUILD&&asset){pendingUpd={ver:(R.tag_name||"").replace(/^v/,""),notes:R.body||"",url:asset.browser_download_url,size:asset.size,name:asset.name};showUpdate();return true}
     if(manual)toast(`최신 버전이에요 · v${window.ARCHIVE_VERSION}`);return false}
@@ -1629,6 +1629,22 @@ function renderNeed(){try{const home=$("home");if(!home||typeof BR==="undefined"
   if(!el){el=document.createElement("button");el.type="button";el.id="needBar";el.className="needbar";const hero=home.querySelector(".hero");if(hero)hero.after(el);else home.prepend(el);el.onclick=()=>{BR.tab="brand";openBR()}}
   el.innerHTML=`<b>확인 필요</b> ${[cand?`공식몰 후보 ${cand}곳 맞는지 확인`:"",none?`공식몰 없는 브랜드 ${none}곳`:""].filter(Boolean).join(" · ")} <span>›</span>`}catch(e){}}
 window.renderNeed=renderNeed;
+/* PC 버전: 복사한 링크 · 캡처를 '담기' 누르면 뒤에서 채우고 저장까지 (한 번에 하나씩 차례로) */
+if(window.archiveDesktop){let q=Promise.resolve();
+  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+  const settled=async()=>{let calm=0;for(let i=0;i<80;i++){await sleep(500);const busy=!!document.querySelector("#fetchStatus .spin");calm=busy?0:calm+1;if(calm>=3)return}};
+  const quick=async p=>{
+    for(let i=0;i<240&&rec.classList.contains("on");i++)await sleep(500); /* 사용자가 기록 창을 쓰는 중이면 끝날 때까지 기다려요 */
+    openRec();setKind(p.kind==="arc"?"arc":"wish");
+    if(p.type==="url")await fromShare(p.url);else if(p.type==="image")await fromShot(p.data);
+    await settled();
+    if(p.kind!=="arc"&&p.prio){const b=document.querySelector(`#fPrio [data-p="${p.prio}"]`);if(b)b.click()}
+    const name=($("fName").value||"").trim();
+    if(!name){window.archiveDesktop.quickDone({ok:false,msg:"이름을 찾지 못했어요 · 창에서 이어서 적어 주세요"});return}
+    $("recSave").click();await sleep(300);
+    const err=($("recErr")&&$("recErr").textContent||"").trim();
+    window.archiveDesktop.quickDone(err&&rec.classList.contains("on")?{ok:false,msg:err}:{ok:true,kind:p.kind,name})};
+  window.archiveDesktop.onQuickAdd(p=>{q=q.then(()=>quick(p)).catch(e=>window.archiveDesktop.quickDone({ok:false,msg:String(e&&e.message||e)}))})}
 /* 열 때 자동 확인: 상세는 1시간, 위시 목록은 3시간 지난 옷만 · 한 곳씩 천천히 (큰 플랫폼 제외) */
 const readable=it=>(it.sellers||[]).some(x=>/^https?:/.test(x.url||"")&&!noFetch(x.url));
 const stale=(it,ms)=>Math.max(0,...(it.sellers||[]).filter(x=>!noFetch(x.url||"")).map(x=>x.ckAt||0))<Date.now()-ms;

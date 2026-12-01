@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' data:">
+<title>아카이브에 담기</title>
+<style>
+:root{--bg:#141a2e;--ink:#f3efe4;--soft:#a9b0c2;--acc:#d98b55;--line:#2a3350}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;background:transparent;font:13px/1.45 "Malgun Gothic","Noto Sans KR",system-ui,sans-serif;color:var(--ink);user-select:none}
+.card{height:100%;background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:flex;gap:12px;align-items:center;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.thumb{flex:none;width:58px;height:58px;border-radius:10px;background:#1f2742 center/cover no-repeat;display:grid;place-items:center;font-size:22px}
+.body{flex:1;min-width:0}
+.t{font-weight:700;font-size:13px;margin-bottom:2px}
+.u{color:var(--soft);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:8px}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+button{font:inherit;border:1px solid var(--line);background:#1f2742;color:var(--ink);border-radius:8px;padding:5px 10px;cursor:pointer}
+button:hover{border-color:var(--acc)}
+button.main{background:var(--acc);color:#141a2e;border-color:transparent;font-weight:800}
+button.p{width:26px;padding:5px 0}
+button.p[aria-pressed=true]{background:#3a2a20;border-color:var(--acc);color:var(--acc);font-weight:800}
+.x{margin-left:auto;background:none;border:0;color:var(--soft);font-size:15px;padding:0 2px}
+.bar{position:absolute;left:14px;right:14px;bottom:6px;height:2px;background:var(--line);border-radius:2px;overflow:hidden}
+.bar i{display:block;height:100%;width:100%;background:var(--acc);transform-origin:left;animation:t 9s linear forwards}
+body:hover .bar i{animation-play-state:paused}
+@keyframes t{to{transform:scaleX(0)}}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="thumb" id="thumb">🔗</div>
+  <div class="body">
+    <div class="t" id="title">아카이브에 담을까요?</div>
+    <div class="u" id="sub"></div>
+    <div class="row">
+      <button class="main" id="wish" title="Enter">위시</button>
+      <button class="p" data-p="1" aria-pressed="false">1</button><button class="p" data-p="2" aria-pressed="false">2</button><button class="p" data-p="3" aria-pressed="false">3</button>
+      <button id="arc">샀어요</button>
+      <button class="x" id="no" title="Esc" aria-label="무시">✕</button>
+    </div>
+  </div>
+</div>
+<div class="bar"><i id="timer"></i></div>
+<script>
+{
+  const q = new URLSearchParams(location.search);
+  const kind = q.get("type");
+  if (kind === "image") { document.getElementById("thumb").textContent = "📷"; document.getElementById("title").textContent = "캡처를 아카이브에 담을까요?"; document.getElementById("sub").textContent = "캡처에서 브랜드 · 이름 · 가격을 읽어요"; }
+  else { try { const u = new URL(q.get("url") || ""); document.getElementById("sub").textContent = u.hostname.replace(/^www\./, "") + u.pathname; } catch (e) { document.getElementById("sub").textContent = q.get("url") || ""; } }
+  let prio = 0;
+  document.querySelectorAll("[data-p]").forEach(b => b.onclick = () => { prio = +b.dataset.p; document.querySelectorAll("[data-p]").forEach(x => x.setAttribute("aria-pressed", x === b)); });
+  const send = c => { try { window.popup.choose(c) } catch (e) {} };
+  document.getElementById("wish").onclick = () => send({ kind: "wish", prio });
+  document.getElementById("arc").onclick = () => send({ kind: "arc", prio: 0 });
+  document.getElementById("no").onclick = () => send(null);
+  document.addEventListener("keydown", e => { if (e.key === "Enter") send({ kind: "wish", prio }); if (e.key === "Escape") send(null); if (/^[123]$/.test(e.key)) document.querySelector(`[data-p="${e.key}"]`).click(); });
+  document.getElementById("timer").addEventListener("animationend", () => send(null));
+}
+</script>
+</body>
+</html>

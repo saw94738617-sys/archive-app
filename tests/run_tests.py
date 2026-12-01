@@ -212,6 +212,16 @@ def run():
         check("숫자 붙은 브랜드 로고 'BEGIN 2.0.2' → begin202", r, ["비긴202", "엣지 워크 라보 팬츠 [카키 올리브]", "BEGIN202"])
         pg.close()
 
+        # ---- PC 버전: 복사한 링크 '위시' 누르면 뒤에서 채우고 저장까지 ----
+        pg = b.new_page()
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.add_init_script("window.__testPages=" + json.dumps(PAGES) + ";window.__done=[];window.archiveDesktop={onQuickAdd:cb=>{window.__qa=cb},quickDone:r=>window.__done.push(r),openExternal:()=>{},version:async()=>'t'};")
+        pg.goto(INDEX); pg.wait_for_timeout(1200)
+        qa = pg.evaluate("""async()=>{window.__qa({type:'url',url:'https://t.test/nm',kind:'wish',prio:2});for(let i=0;i<60&&!window.__done.length;i++)await new Promise(r=>setTimeout(r,500));
+          const it=ITEMS.find(x=>(x.sellers||[]).some(s=>s.url==='https://t.test/nm'));return [window.__done[0]&&window.__done[0].ok,it&&it.name,it&&it.kind,it&&String(it.priority)]}""")
+        check("PC: 링크 복사 → 위시 2순위로 바로 담기", qa, [True, "TRIBAL TRACK JACKET - BLACK", "wish", "2"])
+        pg.close()
+
         print("기타 화면")
         pg = b.new_page()
         pg.on("pageerror", lambda e: errs.append(str(e)))
