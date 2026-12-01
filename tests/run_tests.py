@@ -147,6 +147,8 @@ def run():
         check("인터넷 끊김은 문제함에 안 넣기", net, 0)
         stale = pg.evaluate("""async()=>{const it={id:'st',name:'B01 SLING BAG',kind:'wish',sellers:[{shop:'aulumu',url:'https://t.test/bag',stock:{'B01 URBAN TRANSIT GEAR SLING BAG - PULSE GREEN':'in'}}]};await window.archiveRefresh(it,true);return [!!it.sellers[0].stock,it.sellers[0].whole]}""")
         check("예전에 저장된 이상한 재고 칸 정리", stale, [False, "in"])
+        arc = pg.evaluate("""(()=>{const h=pinHTML({id:'ar',kind:'arc',c:'outer',name:'코트',size:'M',sellers:[{shop:'x',url:'https://x.test/1',stock:{S:'in',M:'out',L:'in'}}]});const w=pinHTML({id:'wi',kind:'wish',c:'outer',name:'코트',size:'M',sellers:[{shop:'x',url:'https://x.test/1',stock:{S:'in',M:'out',L:'in'}}]});return [h.includes('pst'),w.includes('pst')]})()""")
+        check("아카이브(산 옷) 카드는 사이즈 · 재고 없이, 위시는 그대로", arc, [False, True])
         check("이름으로 카테고리 자동 선택", cats, ["outer/coat", "outer/jacket", "bottom/denim", "top/tee", "shoes/boots", "acc/hat"])
         check("비긴202 '1size(예약발송)'", pg.evaluate(f"['1size(12월10일 예약발송)','2사이즈','SIZE 3'].map({A}.sizeKey)"), ["1", "2", "3"])
         txt = "<p>사이즈<br>-1사이즈 : 허리 37.5cm / 밑위 33.5cm / 허벅지 33cm / 밑단 29cm / 총장<br>107cm<br>-2사이즈 : 허리 39.5cm / 밑위 34cm / 허벅지 34cm / 밑단 30cm / 총장<br>108cm</p><p>모델 정보<br>-Height 178cm / Bust 86cm / Waist 66cm / 2사이즈</p>"
