@@ -207,6 +207,7 @@ jobs:
         run: |
           V="0.1.${{ github.run_number }}"
           cp -r www desktop/app
+          cp assets/play-store-512.png desktop/icon.png
           sed -i "s/window.ARCHIVE_VERSION=\"0.1\"/window.ARCHIVE_VERSION=\"$V\";window.ARCHIVE_BUILD=${{ github.run_number }};window.ARCHIVE_DESKTOP=true/" desktop/app/index.html
           grep -c "ARCHIVE_DESKTOP=true" desktop/app/index.html
           node -e "const f='desktop/config.json';require('fs').writeFileSync(f,JSON.stringify({googleDesktopClientId:process.env.GDC_ID||'',googleDesktopClientSecret:process.env.GDC_SECRET||''}))"
