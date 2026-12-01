@@ -1566,6 +1566,7 @@ function pinHTML(it){
     if(ci>=0){const st=k=>sl.some(s=>s.stock[k]==="in")?"in":"out";const win=order.slice(Math.max(0,ci-1),ci+2);
       stk=`<em class="pst szwin">${win.map(k=>`<span class="w ${st(k)}${k===order[ci]?" me":""}">${escH(k)}${st(k)==="in"?" ✓":" 품절"}</span>`).join("")}</em>`}
     else stk=ins.length?`<em class="pst in sz-all">재고 ${ins.map(k=>escH(k)).join(" · ")}</em>`:`<em class="pst out">전부 품절</em>`}}
+  if(!wish)stk=""; /* 아카이브(산 옷)는 사이즈 · 재고 없이 깔끔하게 */
   return `<button class="pin" type="button" data-id="${it.id}" data-kind="${it.kind}" data-c="${it.c}" data-s="${it.s||""}">${ph}<div class="tx"><b>${escH((it.brand?it.brand+" ":"")+it.name)}</b><small>${sub}${it.alert&&(it.alert.restock||it.alert.price)?' <i class="alon">알림</i>':""}</small><span>${escH(it.price)}</span>${stk}</div></button>`;
 }
 function prioNum(p){if(typeof p==="number")return p;if(p==="꼭 살 거")return 1;if(p==="고민 중")return 3;const n=parseInt(p,10);return n>=1&&n<=10?n:3}
