@@ -1,0 +1,26 @@
+{
+  "name": "archive-desktop",
+  "productName": "아카이브",
+  "version": "0.1.0",
+  "description": "아카이브 · 산 것 기록과 위시리스트 (PC)",
+  "main": "main.js",
+  "private": true,
+  "author": "archive",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis --publish never"
+  },
+  "devDependencies": {
+    "electron": "33.2.1",
+    "electron-builder": "25.1.8"
+  },
+  "build": {
+    "appId": "kr.archive.desktop",
+    "productName": "아카이브",
+    "artifactName": "Archive-Setup-${version}.exe",
+    "files": ["main.js", "preload.js", "popup-preload.js", "popup.html", "ocr.ps1", "config.json", "app/**/*"],
+    "extraResources": [{ "from": "ocr.ps1", "to": "ocr.ps1" }],
+    "win": { "target": "nsis", "icon": "app/img/icon.png" },
+    "nsis": { "oneClick": true, "perMachine": false, "shortcutName": "아카이브" }
+  }
+}

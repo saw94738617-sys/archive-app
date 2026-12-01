@@ -185,3 +185,50 @@ jobs:
           with urllib.request.urlopen(req, timeout=30) as r:
               print(r.status, r.read()[:300])
           PY
+
+  # PC(윈도우) 버전: 폰과 같은 화면 코드(www)를 PC 프로그램으로 감싸요. 푸시마다 빌드 확인, [배포] 때만 릴리스에 올려요
+  windows:
+    needs: build
+    runs-on: windows-latest
+    env:
+      DEPLOY: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[배포]') }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+      - name: PC 버전 준비
+        env:
+          GDC_ID: ${{ secrets.GOOGLE_DESKTOP_CLIENT_ID }}
+          GDC_SECRET: ${{ secrets.GOOGLE_DESKTOP_CLIENT_SECRET }}
+        run: |
+          V="0.1.${{ github.run_number }}"
+          cp -r www desktop/app
+          sed -i "s/window.ARCHIVE_VERSION=\"0.1\"/window.ARCHIVE_VERSION=\"$V\";window.ARCHIVE_BUILD=${{ github.run_number }};window.ARCHIVE_DESKTOP=true/" desktop/app/index.html
+          grep -c "ARCHIVE_DESKTOP=true" desktop/app/index.html
+          node -e "const f='desktop/config.json';require('fs').writeFileSync(f,JSON.stringify({googleDesktopClientId:process.env.GDC_ID||'',googleDesktopClientSecret:process.env.GDC_SECRET||''}))"
+          cd desktop && npm version "$V" --no-git-tag-version --allow-same-version
+      - name: PC 설치 파일 만들기
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          npm install --no-audit --no-fund
+          npx electron-builder --win nsis --publish never
+          ls dist
+      - name: 빌드 확인용 보관
+        if: env.DEPLOY != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: archive-windows
+          path: desktop/dist/*.exe
+          retention-days: 3
+      - name: 릴리스에 PC 설치 파일 올리기
+        if: env.DEPLOY == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.${{ github.run_number }}
+          files: desktop/dist/Archive-Setup-*.exe
