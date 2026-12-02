@@ -226,11 +226,12 @@ function cafe24Stock(html){const m=html.match(/option_stock_data\s*=\s*'((?:[^'\
 function pickSzOpt(opts){const isSz=o=>/^(XX?S|XX?L|XXXL|[SML]|FREE|F|\d{1,3}(\.\d)?|US ?\d+(\.5)?)$/i.test(clean(o))||/\(\d{2}(\.\d)?\s*cm\)|^US ?\d{1,2}(\s*1\/2|\.5)?\b/i.test(o);
   const note=o=>/환불|교환|불가|안내|notice|refund|final sale/i.test(o);const col=o=>/^(black|white|navy|brown|grey|gray|beige|olive|khaki|ivory|cream|indigo|blue|red|green|블랙|화이트|네이비|브라운|그레이|베이지|올리브|카키)/i.test(clean(o));
   return opts.find(isSz)||opts.find(o=>!note(o)&&!col(o))||null}
+function brandTail(b){b=clean(b||"");let t=b;for(let i=0;i<3;i++)t=t.replace(/\s*[-|·–]?\s*(official\s*)?(online\s*)?(web\s*)?(shop|store|mall|boutique)\s*$/i,"").replace(/\s*(公式)?(オンライン)?(ストア|ショップ|通販)\s*$/,"").replace(/\s*(공식\s*)?(온라인\s*)?(스토어|쇼핑몰|몰|샵)\s*$/,"").replace(/\s*(official|online|公式|공식)\s*$/i,"").trim();return t.length>=2?t:b}
 async function shopifyData(url,html){if(!/cdn\.shopify\.com|Shopify\.theme|shopify-section/i.test(html))return null;
   try{const u=new URL(url);const m=u.pathname.match(/\/products\/[^/?#]+/);if(!m)return null;const j=JSON.parse(await getText(u.origin+m[0]+".js"));
     const cur=(html.match(/Shopify\.currency\s*=\s*\{[^}]*"active"\s*:\s*"([A-Z]{3})"/)||[])[1]||meta(new DOMParser().parseFromString(html,"text/html"),"og:price:currency","product:price:currency")||"";
     const st={};(j.variants||[]).forEach(v=>{const opts=[v.option1,v.option2,v.option3].filter(Boolean);const sz=pickSzOpt(opts)||v.title;const k=sizeKey(sz);st[k]=st[k]==="in"?"in":(v.available?"in":"out")});
-    const dec=cur==="JPY"||cur==="KRW"?1:100;
+    const dec=100; /* 쇼피파이 .js 가격은 엔화 · 원화도 100배로 와요 (¥104,500 → 10450000) */
     const by={};const isSz=o=>/^(XX?S|XX?L|XXXL|[SML]|FREE|F|\d{1,3}(\.\d)?|US ?\d+(\.5)?)$/i.test(clean(o))||/\(\d{2}(\.\d)?cm\)/i.test(o);
     (j.variants||[]).forEach(v=>{const opts=[v.option1,v.option2,v.option3].filter(Boolean);const sz=opts.find(isSz);const col=opts.filter(o=>o!==sz).join(" / ");if(!sz||!col)return;const k=sizeKey(sz);(by[col]=by[col]||{})[k]=by[col][k]==="in"?"in":(v.available?"in":"out")});
     return {name:j.title,brand:j.vendor,price:j.price!=null?j.price/dec:null,currency:cur,images:(j.images||[]).map(s=>absUrl(s,url)),stock:Object.keys(st).length?st:null,by:Object.keys(by).length>=2?by:null}}catch(e){return null}}
@@ -255,7 +256,12 @@ async function readProduct(url){
   const st={};offers.forEach(o=>{const nm=o.size||o.name||o.sku||"";if(!nm||!o.availability)return;const k=sizeKey(nm);st[k]=st[k]==="in"?"in":availOf(o.availability)});
   if(Object.keys(st).length>1)P.stock=st;
   const c24=cafe24Stock(html);if(c24){if(!(P.stock&&Object.keys(P.stock).length>1))P.stock=c24;P.src.push("카페24 재고")}
-  const sh=await shopifyData(url,html);if(sh){P.src.push("Shopify");P.name=P.name||sh.name;P.brand=P.brand||sh.brand;if(P.price==null&&sh.price!=null){P.price=sh.price;P.currency=sh.currency}sh.images.forEach(u=>{if(!P.images.includes(u))P.images.push(u)});if(sh.stock)P.stock=sh.stock}
+  const sh=await shopifyData(url,html);if(sh){P.src.push("Shopify");
+    /* 페이지 제목이 색상 이름만(#Burgundy (FG-3030)) 같은 일부면 쇼피파이의 전체 상품 이름으로 */
+    if(sh.name&&(!P.name||(sh.name.length>P.name.length&&sh.name.toLowerCase().includes(clean(P.name).replace(/\s*[|–-].*$/,"").toLowerCase()))))P.name=sh.name;
+    P.brand=P.brand||sh.brand;
+    const sus=P.price!=null&&(!P.currency||/KRW/i.test(P.currency))&&P.price<1000;
+    if((P.price==null||sus)&&sh.price!=null){P.price=sh.price;P.currency=sh.currency}sh.images.forEach(u=>{if(!P.images.includes(u))P.images.push(u)});if(sh.stock)P.stock=sh.stock}
   if(!P.stock){const os=optionStock(doc);if(os){P.stock=os;P.src.push("옵션 품절 표시")}}
   if(!P.stock){const ss=scriptStock(html);if(ss){P.stock=ss;P.src.push("페이지 상품 데이터")}}
   /* 옵션이 사이즈가 아니라 상품 이름 · 모델명인 경우(가방 등): 사이즈 재고 대신 '전체 재고'로 */
@@ -285,6 +291,8 @@ async function readProduct(url){
   {const seen=new Set(P.images);P.detail=[...new Set([...doc.querySelectorAll("#prdDetail img, .cont img, .detail img, .detailArea img, .prd-detail img, [class*=detail] img, [class*=Detail] img, .product-description img, .product__description img, .rte img")]
     .map(im=>absUrl(im.getAttribute("ec-data-src")||im.getAttribute("data-src")||im.getAttribute("src"),url)).filter(u=>u&&/^https?:/.test(u)&&!/\.gif(\?|$)|(logo|icon|sprite|blank|spacer|btn_|ico_)/i.test(u)))].slice(0,12)}
   if(!P.brand){try{P.brand=guessBrand(doc,html,P,ld)}catch(e){}}
+  /* 'Oriental Shoemaker Online Shop' → 'Oriental Shoemaker' (사이트 · 판매자 이름 꼬리 떼기) */
+  P.brand=brandTail(P.brand);P.shop=brandTail(P.shop);
   if(P.brand){const bl=P.brand.toLowerCase();P.name=P.name.replace(new RegExp("^\\s*\\[\\s*"+P.brand.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"\\s*\\]\\s*","i"),"");if(P.name.toLowerCase().startsWith(bl+" "))P.name=P.name.slice(P.brand.length+1)}
   if(P.brand&&P.name.toLowerCase().startsWith(P.brand.toLowerCase()+" "))P.name=P.name.slice(P.brand.length+1);
   P.name=P.name.replace(/\s*[|·\-–]\s*[^|·\-–]{2,30}$/,m=>P.shop&&m.includes(P.shop)?"":m).trim();
@@ -354,6 +362,10 @@ async function refreshItem(it,quiet){
   const res=[];for(const s of (it.sellers||[])){try{const P=await readProduct(s.url);
       if(!P.stock&&!P.whole&&!P.stockBy&&!P.mto){let h="";try{h=new URL(s.url).hostname}catch(e){}devLog({k:"fail",host:h,url:s.url,msg:"재고 사이즈 못 읽음 · "+String(it.name||"").slice(0,30)})}
       /* 공식몰이 기준: 위시 가격 · 사이즈표를 공식몰 값으로 맞춰요 */
+      /* 예전에 잘려 들어간 이름 · 브랜드 · 이상한 가격 바로잡기 (오리엔탈 '#Burgundy (FG-3030)' · '₩866' 등) */
+      if(P.name&&it.name&&P.name.length>it.name.length&&P.name.toLowerCase().includes(String(it.name).toLowerCase().trim())){it.name=clean(P.name);it.upd=Date.now()}
+      if(it.brand){const nb=brandTail(it.brand);if(nb!==it.brand){it.brand=nb;it.upd=Date.now()}}
+      {const m=String(it.price||"").match(/^₩\s*([\d,]+)$/);if(m&&+m[1].replace(/,/g,"")<1000&&P.price!=null){const fp=fmtPrice(P.price,P.currency);if(fp){it.price=fp;it.upd=Date.now()}}}
       /* 브랜드 줄이 이름으로 들어간 경우(예: 'NOMANUAL 노매뉴얼 0 21만') → 읽은 상품 이름으로 */
       if(P.name){const nm=String(it.name||"");let hostW="";try{hostW=new URL(s.url).hostname.replace(/^www\.|^m\./,"").split(".")[0]}catch(e){}
         const rec=typeof BR!=="undefined"?brFind(BR.brands,it.brand||""):null;const bn=[it.brand,s.shop,hostW,hostW.replace(/-?official$/,""),...((rec&&[rec.name,...(rec.aka||[])])||[])].filter(Boolean).map(brKey);
