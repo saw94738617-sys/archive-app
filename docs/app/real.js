@@ -363,6 +363,27 @@ async function realFetch(){
   finally{$("fetchBtn").disabled=false}
 }
 
+/* 판매처 사진 다시 고르기: 저장된 판매처 링크(공식몰 먼저)에서 사진을 다시 읽어 와 고르게 해요
+   · 아무것도 안 고르면 원래 사진 그대로 · 홈페이지(PC)는 쇼핑몰을 못 읽어서 폰 · 설치판만 */
+document.addEventListener("click",async e=>{
+  const b=e.target.closest("#repickBtn");if(!b)return;e.preventDefault();
+  const form={name:$("fName").value,brand:$("fBrand").value};
+  const ok=recSellers.filter(x=>x.url&&!noFetch(x.url)&&!/\(검색\)$/.test(x.shop||""));if(!ok.length)return;
+  ok.sort((a,c)=>{const oa=(()=>{try{return isOfficialSeller(form,a)?0:1}catch(_){return 1}})(),oc=(()=>{try{return isOfficialSeller(form,c)?0:1}catch(_){return 1}})();return oa-oc});
+  b.disabled=true;const st=$("fetchStatus");
+  const cur=$("photo").querySelector("img");
+  if(!window.__pickOrig)window.__pickOrig={url:recPhotoUrl||"",extra:recExtra.slice(),prev:cur?cur.src:""};
+  let P=null,from=null;
+  for(const s of ok){st.innerHTML='<span class="spin"></span>'+escH(s.shop||"판매처")+" 사진 읽는 중…";try{const Q=await readProduct(s.url);if(Q&&Q.images&&Q.images.length){P=Q;from=s;break}}catch(_){}}
+  if(!P){st.textContent="판매처 페이지에서 사진을 찾지 못했어요 · 직접 올려 주세요";b.disabled=false;return}
+  st.innerHTML='<span class="spin"></span>사진 가져오는 중…';
+  const urls=P.images.slice(0,12);const got=[];
+  await Promise.all(urls.map(async(u,i)=>{try{got[i]=await imageAsDataURL(u,1600)}catch(_){}}));
+  recCands=got.filter(Boolean);recSel=[];renderPicker();b.disabled=false;
+  st.textContent=recCands.length?"✓ "+(from.shop||"판매처")+" 사진 "+recCands.length+"장 · 누른 순서대로 ①이 대표 사진 · 안 고르면 지금 사진 그대로":"사진을 받지 못했어요 · 잠시 뒤 다시 해 주세요";
+  const pg=$("pgal");if(pg&&!pg.hidden)pg.scrollIntoView({behavior:"smooth",block:"center"});
+},true);
+
 /* 재고 다시 확인 */
 async function refreshItem(it,quiet){
   const res=[];for(const s of (it.sellers||[])){try{const P=await readProduct(s.url);
@@ -461,7 +482,8 @@ document.title="아카이브";
 const ver=$("verTap");if(ver)ver.innerHTML="ARCHIVE v"+(window.ARCHIVE_VERSION||"0.1")+(window.ARCHIVE_DEV?" · DEV":"")+"<br>EST. 2026";
 document.querySelectorAll('[data-later="시안이라 지울 기록이 없어요"]').forEach(b=>{b.removeAttribute("data-later");b.onclick=async()=>{if(!confirm("모든 옷 기록을 지울까요? 되돌릴 수 없어요. 먼저 백업을 권해요."))return;ITEMS.splice(0);await persistAll();renderPins();updateCounts();toast("모든 기록을 지웠어요")}});
 const _toast=window.toast;window.toast=function(t){t=String(t).replace(/ · 시안이라 새로고침하면 사라져요/,"");return _toast(t)};
-if(NATIVE){
+/* PC 홈페이지도 시안 예시(가짜 사진 · 예시 사이즈표) 대신 "링크만 담고 폰이 채움"으로 */
+if(NATIVE||window.ARCHIVE_WEB){
   $("fetchBtn").onclick=realFetch;
   /* 상품 사진 예시 타일 대신 실제 사진만 */
   window.showPhotoPicker=function(){};
@@ -1116,7 +1138,7 @@ const NOFETCH_NAME={"musinsa.com":"무신사","29cm.co.kr":"29CM","kream.co.kr":
 /* 브랜드 자체 앱 · 공식몰이면 브랜드를 바로 채워요 */
 const NOFETCH_BRAND={"innisfree.com":"innisfree","hm.com":"H&M","cos.com":"COS","mango.com":"MANGO","spao.com":"SPAO","nike.com":"Nike","adidas.co.kr":"adidas","adidas.com":"adidas","zara.com":"ZARA","uniqlo.com":"UNIQLO","goodwearmall.com":"TOPTEN10"};
 function noFetchBrand(u){try{const h=new URL(u).hostname;for(const k in NOFETCH_BRAND)if(h===k||h.endsWith("."+k))return NOFETCH_BRAND[k]}catch(e){}return ""}
-function noFetch(u){try{return NOFETCH.test(new URL(u).hostname)}catch(e){return false}}
+function noFetch(u){try{return NOFETCH.test(new URL(u).hostname)}catch(e){return false}}window.archiveNoFetch=noFetch;
 function noFetchShop(u){try{const h=new URL(u).hostname;for(const k in NOFETCH_NAME)if(h===k||h.endsWith("."+k))return NOFETCH_NAME[k]}catch(e){}return ""}
 function nameFromShare(t){t=String(t||"");
   const clean=x=>x.replace(/^\s*\[[^\]]{1,15}\]\s*/,"").replace(/\s+/g," ").trim();
