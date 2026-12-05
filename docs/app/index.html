@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>아카이브</title>
-<script>window.ARCHIVE_VERSION="0.1.132 웹";window.ARCHIVE_WEB=true;document.documentElement.classList.add("pcmode");window.ARCHIVE_GOOGLE_CLIENT="628094550104-csrvkgbh1glas2sssvhco52g6qm3bdiq.apps.googleusercontent.com";</script>
+<script>window.ARCHIVE_VERSION="0.1.134 웹";window.ARCHIVE_WEB=true;document.documentElement.classList.add("pcmode");window.ARCHIVE_GOOGLE_CLIENT="628094550104-csrvkgbh1glas2sssvhco52g6qm3bdiq.apps.googleusercontent.com";</script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Cormorant+Garamond:ital,wght@0,500;1,500&family=Noto+Sans+KR:wght@400;500;700;900&family=Noto+Serif+KR:wght@400;600&family=IBM+Plex+Mono:wght@400;600&display=swap">
 <style>
 /* Layout: mobile-first app screen. Full-bleed moving film hero with a transparent top bar (☰ 🔍 · logo · ＋ ♡), then a Pinterest-style masonry of items. Categories live in the ☰ drawer. Single look, denim-label palette. */
@@ -1568,7 +1568,7 @@ function mineIdx(cols,c,unit){return myCols({c,chart:{cols,rows:[],unit}}).names
 function pinHTML(it){
   const wish=it.kind==="wish";
   const _mto=(it.sellers||[]).length&&(it.sellers||[]).some(s=>s.mto)&&(it.sellers||[]).every(s=>s.mto||!(s.stock&&Object.keys(s.stock).length));const badge=(wish?`<div class="badge">WISH · ${prioNum(it.priority)}순위</div>`:"");
-  const ph=it.photo?`<div class="ph" style="aspect-ratio:${it.ar||"4/5"}"><img src="${escH(it.photo)}" alt="${escH(it.name)}">${badge}</div>`
+  const ph=it.photo&&!String(it.photo).startsWith("idb:")?`<div class="ph" style="aspect-ratio:${it.ar||"4/5"}"><img src="${escH(it.photo)}" alt="${escH(it.name)}">${badge}</div>`
     :`<div class="ph bagph">${escH((it.brand||it.name).slice(0,10))}${badge}</div>`;
   const sub=[catLabel(it.c,it.s),it.size,wish?"위시":""].filter(Boolean).map(escH).join(" · ");
   let stk="";const _off=(it.sellers||[]).filter(s=>window.archiveIsOfficial&&window.archiveIsOfficial(it,s));const _src=_off.some(s=>s.mto||(s.stock&&Object.keys(s.stock).length))?_off:(it.sellers||[]);if(_src.length&&_src.every(s=>s.mto||!(s.stock&&Object.keys(s.stock).length))&&_src.some(s=>s.mto)){const cl=_src.filter(s=>s.mto).every(s=>s.closed);stk=`<em class="pst mto ${cl?"out":""}">${cl?"주문 마감":"✂ 주문 제작 가능"}</em>`}else{const sl=_src.filter(s=>s.stock&&Object.keys(s.stock).length);if(sl.length){const my=myCols(it).names[0]||"";const order=[];sl.forEach(s=>Object.keys(s.stock).forEach(k=>{if(!order.includes(k))order.push(k)}));
@@ -1608,7 +1608,7 @@ function openDetail(id){
       <a href="${escH(s.url)}" target="_blank" rel="noopener noreferrer"><span>${s.star?"★ ":""}${escH(s.shop)}${window.archiveIsOfficial&&window.archiveIsOfficial(it,s)?' <i class="offb">공식몰</i>':""}</span><em>${escH(s.price||"")} ↗</em></a>
       ${s.stock?`<div class="stk">${Object.entries(s.stock).map(([sz,v])=>`<span class="sz ${v}${myNames.includes(sz)?" mine":""}" data-col="${escH(sz)}" title="${stLabel[v]}">${escH(sz)}<i>${v==="in"?"✓":v==="out"?"품절":"?"}</i></span>`).join("")}</div>
       <p class="stw">${s.warn?escH(s.warn)+" · ":""}${escH(s.checked||"")} 확인</p>`:""}${s.mto?`<p class="stw"><em class="mto-b">주문 제작</em> 재고 대신 주문 가능 여부로 봐요${s.closed?" · <b>지금 주문 마감</b>":""} <button type="button" class="mto-x" data-mto="${escH(s.url)}">해제</button></p>`:(!s.stock||!Object.keys(s.stock).length)?`<p class="stw"><button type="button" class="mto-x" data-mto="${escH(s.url)}">주문 제작으로 표시</button></p>`:""}</div>`).join("")}</div>${myNames.length&&(it.sellers||[]).some(s=>s.stock)?`<p class="mylegend"><b class="myk">□</b> 내 사이즈 (${escH(myNames.join(", "))})</p>`:""}</div>`:"";
-  $("dtBody").innerHTML=`${(typeof galleryHTML==="function"&&galleryHTML(it))||`<div class="dphoto">${it.photo?`<img src="${escH(it.photo)}" alt="${escH(it.name)}">`:`<div class="none">${escH((it.brand||it.name).slice(0,12))}</div>`}</div>`}
+  $("dtBody").innerHTML=`${(typeof galleryHTML==="function"&&galleryHTML(it))||`<div class="dphoto">${it.photo&&!String(it.photo).startsWith("idb:")?`<img src="${escH(it.photo)}" alt="${escH(it.name)}">`:`<div class="none">${escH((it.brand||it.name).slice(0,12))}</div>`}</div>`}
     <div class="dhead"><span class="dtag${wish?" wish":""}">${wish?"WISH":"ARCHIVE"}</span><h1>${escH(it.name)}</h1>${it.brand?`<div class="brand">${escH(it.brand)}</div>`:""}
       ${it.price?`<div class="dprice"><button type="button" class="dcur" id="dtCur" aria-label="화폐 바꾸기">${escH(it.price)} <i>⇄</i></button><small>${wish?"예상 가격":"정가"}</small></div>`:""}</div>
     <div class="dsec"><h3>정보</h3><dl class="dlist" style="margin:0">${rows.map(r=>`<div><dt>${r[0]}</dt><dd>${escH(r[1])}</dd></div>`).join("")}${colorRow}</dl></div>
@@ -2266,7 +2266,7 @@ $("rec").addEventListener("change",async e=>{if(e.target.id!=="xAdd")return;cons
   for(const f0 of fs){let f=f0;try{f=await shrink(f0,1600)}catch(err){}const u=await new Promise(ok=>{const r=new FileReader();r.onload=()=>ok(r.result);r.readAsDataURL(f)});recExtra.push(u)}
   renderXPhotos();toast(fs.length+"장 추가했어요")});
 /* 상세: 여러 장이면 넘겨 보기 */
-function galleryHTML(it){const all=[it.photo,...(it.photos||[])].filter(Boolean);if(all.length<2)return null;
+function galleryHTML(it){const all=[it.photo,...(it.photos||[])].filter(v=>v&&!String(v).startsWith("idb:"));if(all.length<2)return null;
   return `<div class="dphoto dgal"><div class="dtrack" id="dTrack">${all.map((u,i)=>`<img src="${escH(u)}" alt="${escH(it.name)} ${i+1}">`).join("")}</div><span class="dcount" id="dCount">1 / ${all.length}</span></div>`}
 document.addEventListener("scroll",e=>{const t=e.target;if(!t||t.id!=="dTrack")return;const i=Math.round(t.scrollLeft/t.clientWidth)+1;const c=$("dCount");if(c)c.textContent=i+" / "+t.children.length},true);
 renderXPhotos();
