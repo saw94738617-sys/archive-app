@@ -368,6 +368,9 @@ async function refreshItem(it,quiet){
   const res=[];for(const s of (it.sellers||[])){try{const P=await readProduct(s.url);
       if(!P.stock&&!P.whole&&!P.stockBy&&!P.mto){let h="";try{h=new URL(s.url).hostname}catch(e){}devLog({k:"fail",host:h,url:s.url,msg:"재고 사이즈 못 읽음 · "+String(it.name||"").slice(0,30)})}
       /* 공식몰이 기준: 위시 가격 · 사이즈표를 공식몰 값으로 맞춰요 */
+      /* ₩ · ¥ · $ 가 아닌 화폐(SGD · EUR 등)는 원화로 바꿔서 보여요 */
+      if(P.price!=null&&P.currency&&!/^(KRW|JPY|USD)$/i.test(P.currency)){try{const fx=await fxRates();const code=String(P.currency).toUpperCase();if(fx.r[code]){P.price=window.archiveFx.conv(+P.price,code,"KRW",fx.r);P.currency="KRW"}}catch(e){}}
+      {const m=String(it.price||"").match(/^([A-Z]{3})\s*[\d,.]+$/);if(m&&!/^(KRW|JPY|USD)$/.test(m[1])&&P.price!=null){const fp=fmtPrice(P.price,P.currency);if(fp){it.price=fp;it.upd=Date.now()}}}
       /* 예전에 잘려 들어간 이름 · 브랜드 · 이상한 가격 바로잡기 (오리엔탈 '#Burgundy (FG-3030)' · '₩866' 등) */
       if(P.name&&it.name&&P.name.length>it.name.length&&P.name.toLowerCase().includes(String(it.name).toLowerCase().trim())){it.name=clean(P.name);it.upd=Date.now()}
       if(it.brand){const nb=brandTail(it.brand);if(nb!==it.brand){it.brand=nb;it.upd=Date.now()}}
@@ -1139,7 +1142,9 @@ async function resolvePhotos(remote,interactive){let got=0,miss=0;const cache=ne
     if(d){photoKey.set(d,k);if(i==null)it[f]=d;else it.photos[i]=d}else miss++}
   return {got,miss}}
 async function uploadPhotos(remote,interactive){let up=0;const seen=new Set();
-  for(const it of ITEMS)for(const [,,v] of refsIn(it)){if(!v.startsWith("data:"))continue;let k=photoKey.get(v);if(!k){k=hashStr(v);photoKey.set(v,k)}
+  for(const it of ITEMS)for(const [,,v0] of refsIn(it)){let v=v0;
+    if(v.startsWith("idb:")){const k0=v.slice(4);if(remote.has(k0)||seen.has(k0))continue;const d=await getOne("photos",k0).catch(()=>null);if(!d||!d.startsWith("data:"))continue;v=d;photoKey.set(d,k0)}
+    if(!v.startsWith("data:"))continue;let k=photoKey.get(v);if(!k){k=hashStr(v);photoKey.set(v,k)}
     if(seen.has(k)||remote.has(k))continue;seen.add(k);
     const r=await drive("drive/v3/files?fields=id",{method:"POST",headers:{"Content-Type":"application/json"},data:{name:PHOTO_PREFIX+k+".txt",parents:["appDataFolder"],mimeType:"text/plain"}},interactive);const f=await r.json();
     if(!f||!f.id)continue;await drive(`upload/drive/v3/files/${f.id}?uploadType=media`,{method:"PATCH",headers:{"Content-Type":"text/plain"},data:v},interactive);remote.set(k,f.id);up++}
@@ -1150,6 +1155,8 @@ syncNow=async function(interactive){if(syncing)return syncing;syncing=(async()=>
     if(R){res=mergeRemote(R);
       if(ITEMS.some(it=>refsIn(it).some(([,,v])=>v.startsWith("idb:")))){remote=await listPhotos(interactive);const pr=await resolvePhotos(remote,interactive);if(pr.got)devLog({k:"ok",host:"동기화",msg:`사진 ${pr.got}장 받음${pr.miss?" · 못 받은 사진 "+pr.miss:""}`})}
       if(res.added||res.changed||res.removed){if(typeof renderPins==="function")renderPins();if(typeof updateCounts==="function")updateCounts();if(typeof buildTree==="function")buildTree()}}}
+  if(ITEMS.some(it=>refsIn(it).some(([,,v])=>v.startsWith("idb:")))){if(!remote)remote=await listPhotos(interactive);const pr=await resolvePhotos(remote,interactive);
+    if(pr.got&&typeof renderPins==="function")renderPins();if(pr.miss)devLog({k:"warn",host:"동기화",msg:`사진 ${pr.miss}장을 드라이브에서 못 찾음 (${NATIVE?"폰":window.ARCHIVE_WEB?"PC 홈페이지":"PC"} · 드라이브 사진 ${remote.size}장)`})}
   inBk=true;try{await persistAll()}finally{inBk=false}
   if(!remote)remote=await listPhotos(interactive);
   const up=await uploadPhotos(remote,interactive);
@@ -1751,9 +1758,9 @@ document.addEventListener("click",async e=>{const b=e.target.closest("#dtOdd");i
 async function shareOut(txt){try{if(NTP&&NTP.shareText){await NTP.shareText({text:txt});return}}catch(e){}
   try{await navigator.clipboard.writeText(txt)}catch(e){const t=document.createElement("textarea");t.value=txt;document.body.appendChild(t);t.select();try{document.execCommand("copy")}catch(_){}t.remove()}toast("복사했어요 · Claude 채팅에 붙여넣어 주세요")}
 /* 가격 화폐(₩ ¥ $)를 바꾸면 금액도 그날 환율로 바꿔요 (공개 환율 · 하루 한 번 받아 저장) */
-const CUR_CODE={"₩":"KRW","¥":"JPY","$":"USD"},FX_FALLBACK={KRW:1,JPY:0.107,USD:0.00071};
+const CUR_CODE={"₩":"KRW","¥":"JPY","$":"USD"},FX_FALLBACK={KRW:1,JPY:0.107,USD:0.00071,EUR:0.00062,GBP:0.00053,SGD:0.00092,CNY:0.0051,HKD:0.0055,TWD:0.023,AUD:0.0011,CAD:0.00099};
 async function fxRates(){try{const c=JSON.parse(localStorage.getItem("archive-fx")||"null");if(c&&Date.now()-c.at<12*3600*1000)return c}catch(e){}
-  try{const j=JSON.parse(await getText("https://api.frankfurter.app/latest?from=KRW&to=USD,JPY"));if(j&&j.rates&&j.rates.USD&&j.rates.JPY){const c={at:Date.now(),date:j.date,r:{KRW:1,USD:j.rates.USD,JPY:j.rates.JPY}};try{localStorage.setItem("archive-fx",JSON.stringify(c))}catch(e){}return c}}catch(e){}
+  try{const j=JSON.parse(await getText("https://api.frankfurter.app/latest?from=KRW"));if(j&&j.rates&&j.rates.USD&&j.rates.JPY){const c={at:Date.now(),date:j.date,r:{KRW:1,...j.rates}};try{localStorage.setItem("archive-fx",JSON.stringify(c))}catch(e){}return c}}catch(e){}
   return {at:0,date:"",r:FX_FALLBACK,rough:true}}
 /* 상세 화면 가격을 누르면 ₩ → ¥ → $ 순서로 바꿔서 저장 (그날 환율) */
 document.addEventListener("click",async e=>{if(!e.target.closest("#dtCur"))return;const it=ITEMS.find(x=>x.id===dtId);if(!it||!it.price)return;
