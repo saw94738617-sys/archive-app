@@ -309,6 +309,7 @@ html.pcmode .app .masonry.ranked[data-cols="4"]{grid-template-columns:repeat(aut
 .acctme small.ok{color:#2e7d4f!important}
 .repick{display:block;width:100%;margin:8px 0 2px;padding:10px;border-radius:12px;border:1px dashed var(--line,#cfc6b0);background:transparent;color:var(--indigo);font:inherit;font-size:13px}
 .repk{display:block;width:100%;margin-bottom:8px;padding:12px;border-radius:12px;border:1px solid var(--line,#cfc6b0);background:var(--paper);color:var(--indigo);font:inherit;font-size:14px}
+.pendph span{display:block;text-align:center;padding:0 12px}.pendph i{display:block;font-style:normal;font-size:22px;margin-bottom:6px}.pendph b{display:block;font-size:15px;letter-spacing:.02em;word-break:break-all}.pendph small{display:block;font-size:11px;opacity:.65;margin-top:10px;line-height:1.5;letter-spacing:0}
 .pgal{margin-top:10px;color:var(--indigo);background:var(--paper);border-radius:14px;padding:12px;box-shadow:0 1px 0 #ddd5c1}
 .pgh{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:10px}
 .pgh b{font-size:13.5px}.pgh span{font-size:11px;color:var(--muted)}
@@ -1574,7 +1575,7 @@ function pinHTML(it){
   const wish=it.kind==="wish";
   const _mto=(it.sellers||[]).length&&(it.sellers||[]).some(s=>s.mto)&&(it.sellers||[]).every(s=>s.mto||!(s.stock&&Object.keys(s.stock).length));const badge=(wish?`<div class="badge">WISH · ${prioNum(it.priority)}순위</div>`:"");
   const ph=it.photo&&!String(it.photo).startsWith("idb:")?(it.cut&&!String(it.cut).startsWith("idb:")&&cutOn()?`<div class="ph cutph" style="aspect-ratio:${it.ar||"4/5"}"><img src="${escH(it.cut)}" alt="${escH(it.name)}">${badge}</div>`:`<div class="ph" style="aspect-ratio:${it.ar||"4/5"}"><img src="${escH(it.photo)}" alt="${escH(it.name)}">${badge}</div>`)
-    :`<div class="ph bagph">${escH((it.brand||it.name).slice(0,10))}${badge}</div>`;
+    :it.fillPending?`<div class="ph bagph pendph"><span><i>🔗</i><b>${escH((()=>{const u=((it.sellers||[])[0]||{}).url||"";try{return new URL(u).hostname.replace(/^(www|m)\./,"").split(".")[0]}catch(e){return "링크"}})())}</b><small>사진 대기 중<br>폰 앱 열면 완성</small></span>${badge}</div>`:`<div class="ph bagph">${escH((it.brand||it.name).slice(0,10))}${badge}</div>`;
   const sub=[catLabel(it.c,it.s),it.size,wish?"위시":""].filter(Boolean).map(escH).join(" · ");
   let stk="";const _off=(it.sellers||[]).filter(s=>window.archiveIsOfficial&&window.archiveIsOfficial(it,s));const _src=_off.some(s=>s.mto||(s.stock&&Object.keys(s.stock).length))?_off:(it.sellers||[]);if(_src.length&&_src.every(s=>s.mto||!(s.stock&&Object.keys(s.stock).length))&&_src.some(s=>s.mto)){const cl=_src.filter(s=>s.mto).every(s=>s.closed);stk=`<em class="pst mto ${cl?"out":""}">${cl?"주문 마감":"✂ 주문 제작 가능"}</em>`}else{const sl=_src.filter(s=>s.stock&&Object.keys(s.stock).length);if(sl.length){const my=myCols(it).names[0]||"";const order=[];sl.forEach(s=>Object.keys(s.stock).forEach(k=>{if(!order.includes(k))order.push(k)}));
     const ins=order.filter(k=>sl.some(s=>s.stock[k]==="in"));
