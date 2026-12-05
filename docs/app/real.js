@@ -31,7 +31,7 @@ function hashStr(s){let h1=0xdeadbeef,h2=0x41c6ce57;const step=Math.max(1,Math.f
 const photoKey=new Map();            /* dataURL → 저장 키 */
 const knownPhotos=new Set();         /* DB에 이미 있는 사진 키 */
 const savedJson=new Map();           /* 아이템 id → 마지막 저장 JSON */
-const PF=["photo","chartImg"];
+const PF=["photo","chartImg","cut"];
 function toRef(u){if(typeof u!=="string"||!u.startsWith("data:"))return u;let k=photoKey.get(u);if(!k){k=hashStr(u);photoKey.set(u,k)}return "idb:"+k}
 function packItem(it){const o=JSON.parse(JSON.stringify(it,(k,v)=>k==="photo"||k==="chartImg"?undefined:k==="photos"?undefined:v));
   PF.forEach(f=>{if(it[f])o[f]=toRef(it[f])});if(Array.isArray(it.photos))o.photos=it.photos.map(toRef);return o}
@@ -447,9 +447,13 @@ function onBack(){
   if(on("settings"))return click("setBack");
   if(document.querySelector(".drawer.on,.drawer.open,#app.menu-open")||($("menuBtn")&&$("menuBtn").getAttribute("aria-expanded")==="true"))return setMenu(false);
   if(!$("catView").hidden)return goHome();
-  if(AppP&&AppP.minimizeApp)AppP.minimizeApp();
+  if(AppP&&AppP.minimizeApp&&!window.__noExit)AppP.minimizeApp();
 }
 if(AppP)AppP.addListener("backButton",onBack);
+/* PC(홈페이지 · 설치 프로그램): 브라우저 뒤로가기(Alt+←, 마우스 뒤로 버튼, 스와이프)는 아카이브 안에서 한 단계 뒤로 · 첫 화면에서는 나가지 않아요 */
+if(window.ARCHIVE_WEB||window.archiveDesktop){window.__noExit=true;
+  try{history.replaceState({archive:0},"");history.pushState({archive:1},"")}catch(e){}
+  addEventListener("popstate",()=>{try{onBack()}catch(e){}try{history.pushState({archive:1},"")}catch(e){}})}
 window.archiveBack=onBack;
 
 /* ---------- 5) 시안 문구 → 실제 앱 문구 ---------- */
@@ -1667,6 +1671,40 @@ function renderNeed(){try{const home=$("home");if(!home||typeof BR==="undefined"
   if(!el){el=document.createElement("button");el.type="button";el.id="needBar";el.className="needbar";const hero=home.querySelector(".hero");if(hero)hero.after(el);else home.prepend(el);el.onclick=()=>{BR.tab="brand";openBR()}}
   el.innerHTML=`<b>확인 필요</b> ${[cand?`공식몰 후보 ${cand}곳 맞는지 확인`:"",none?`공식몰 없는 브랜드 ${none}곳`:""].filter(Boolean).join(" · ")} <span>›</span>`}catch(e){}}
 window.renderNeed=renderNeed;
+/* 옷만 보기: 단색 배경(흰색 · 회색 촬영)을 지워서 테마 색 위에 옷만 보여요.
+   - 모델 사진처럼 배경이 고르지 않으면 원래 사진 그대로
+   - 폰이 만들어서(쇼핑몰 사진도 읽을 수 있어서) 동기화로 PC에도 보내요 · PC는 자기 사진만 직접 만들어요 */
+function cutoutFrom(img){const MAX=640;let w=img.naturalWidth,h=img.naturalHeight;if(!w||!h)return null;const sc=Math.min(1,MAX/Math.max(w,h));w=Math.round(w*sc);h=Math.round(h*sc);
+  const cv=document.createElement("canvas");cv.width=w;cv.height=h;const cx=cv.getContext("2d",{willReadFrequently:true});cx.drawImage(img,0,0,w,h);
+  let id;try{id=cx.getImageData(0,0,w,h)}catch(e){return null}const d=id.data,N=w*h;
+  const border=[];for(let x=0;x<w;x++){border.push(x,(h-1)*w+x)}for(let y=0;y<h;y++){border.push(y*w,y*w+w-1)}
+  const med=k=>{const a=border.map(i=>d[i*4+k]).sort((p,q)=>p-q);return a[a.length>>1]};const bg=[med(0),med(1),med(2)];
+  const dist=i=>Math.abs(d[i*4]-bg[0])+Math.abs(d[i*4+1]-bg[1])+Math.abs(d[i*4+2]-bg[2]);
+  const TOL=48;let near=0;for(const i of border)if(dist(i)<TOL)near++;if(near/border.length<0.88)return null; /* 배경이 고르지 않으면 그대로 */
+  const mask=new Uint8Array(N),st=new Int32Array(N);let sp=0;for(const i of border)if(!mask[i]&&dist(i)<TOL){mask[i]=1;st[sp++]=i}
+  while(sp){const i=st[--sp],x=i%w;const nb=[x>0?i-1:-1,x<w-1?i+1:-1,i-w,i+w];for(const j of nb)if(j>=0&&j<N&&!mask[j]&&dist(j)<TOL){mask[j]=1;st[sp++]=j}}
+  /* 바닥 그림자(배경보다 조금 어두운 회색)도 배경에 붙어 있으면 지워요 · 색이 있거나 진한 부분(옷)은 남겨요 */
+  {const bl=(bg[0]+bg[1]+bg[2])/3;if(bl>150){const sh=i=>{const r=d[i*4],g=d[i*4+1],b=d[i*4+2];const l=(r+g+b)/3;return Math.max(r,g,b)-Math.min(r,g,b)<20&&l>bl-75&&l<=bl+10};
+    for(let i=0;i<N;i++)if(mask[i])st[sp++]=i;
+    while(sp){const i=st[--sp],x=i%w;const nb=[x>0?i-1:-1,x<w-1?i+1:-1,i-w,i+w];for(const j of nb)if(j>=0&&j<N&&!mask[j]&&sh(j)){mask[j]=1;st[sp++]=j}}}}
+  let fg=0,x0=w,y0=h,x1=0,y1=0;for(let i=0;i<N;i++)if(!mask[i]){fg++;const x=i%w,y=(i/w)|0;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
+  if(fg<N*0.04||fg>N*0.96)return null;
+  for(let i=0;i<N;i++){if(mask[i]){d[i*4+3]=0;continue}const x=i%w;const edge=(x>0&&mask[i-1])||(x<w-1&&mask[i+1])||(i>=w&&mask[i-w])||(i<N-w&&mask[i+w]);if(edge)d[i*4+3]=150}
+  cx.putImageData(id,0,0);const m=Math.round(Math.max(x1-x0,y1-y0)*0.04);x0=Math.max(0,x0-m);y0=Math.max(0,y0-m);x1=Math.min(w-1,x1+m);y1=Math.min(h-1,y1+m);
+  const out=document.createElement("canvas");out.width=x1-x0+1;out.height=y1-y0+1;out.getContext("2d").drawImage(cv,x0,y0,out.width,out.height,0,0,out.width,out.height);
+  return out.toDataURL("image/png")}
+async function photoData(u){if(!u)return null;if(u.startsWith("data:"))return u;if(u.startsWith("idb:"))return null;if(!NATIVE)return null;try{return await blobToDataURL(await getImageBlob(u))}catch(e){return null}}
+let cutBusy=false;
+async function makeCutouts(){if(cutBusy)return;cutBusy=true;let n=0;
+  try{for(const it of ITEMS){const src=it.photo;if(!src||String(src).startsWith("idb:"))continue;const sig=hashStr(String(src).slice(0,200)+String(src).length);
+      if(it.cutOf===sig)continue;if(!NATIVE&&!String(src).startsWith("data:"))continue;
+      const data=await photoData(src);if(!data)continue;
+      const img=await new Promise(ok=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>ok(null);i.src=data});if(!img)continue;
+      const c=cutoutFrom(img);it.cutOf=sig;if(c)it.cut=c;else delete it.cut;it.upd=Date.now();n++;await new Promise(r=>setTimeout(r,30))}}
+  finally{cutBusy=false}
+  if(n){await persistAll();if(typeof renderPins==="function")renderPins();if(G.on)try{await syncNow(false)}catch(e){}}}
+window.archiveCutout={cutoutFrom,makeCutouts};
+setTimeout(makeCutouts,6000);setInterval(makeCutouts,180000);
 if(window.ARCHIVE_WEB){document.addEventListener("click",e=>{if(!e.target.closest("#recSave"))return;const u=window.__fillPending;if(!u)return;window.__fillPending=null;
   setTimeout(async()=>{const it=ITEMS.find(x=>(x.sellers||[]).some(s=>s.url===u));if(!it)return;it.fillPending=true;it.upd=Date.now();await persistAll();if(G.on)try{await syncNow(false)}catch(e){}},500)},true)}
 /* 폰: PC 홈페이지에서 링크로 담은 옷을 채워요 (사진 · 이름 · 가격 · 재고 · 사이즈표) */
@@ -1788,7 +1826,17 @@ function issueKey(x){const msg=String(x.msg||"").replace(/\s*·\s*[^·]*$/,m=>/�
 function issueEntries(){let L=[];try{L=JSON.parse(localStorage.getItem(LOGK)||"[]")}catch(e){}const since=+(localStorage.getItem("archive-report-at")||0);
   const by={};for(const x of L){if((x.t||0)<=since||!/^(fail|err|warn|user)$/.test(x.k))continue;const k=issueKey(x);const e=by[k]||(by[k]={key:k,kind:x.k,host:x.host||"",url:x.url||"",msg:String(x.msg||"").slice(0,200),count:0,first:x.t,last:x.t});e.count++;e.first=Math.min(e.first,x.t);e.last=Math.max(e.last,x.t)}
   return Object.values(by)}
-async function sendIssues(){const fresh=issueEntries();const ver=String(window.ARCHIVE_VERSION||"");
+/* 사진 진단: 문제 보내기 때마다 이 기기의 사진 상태를 남기고, 빠진 사진을 드라이브에서 한 번 더 받아 봐요 */
+function photoStats(){const c={data:0,idb:0,http:0,none:0};for(const it of ITEMS){const v=String(it.photo||"");if(!v)c.none++;else if(v.startsWith("data:"))c.data++;else if(v.startsWith("idb:"))c.idb++;else c.http++}return c}
+async function photoDiag(){const dev=NATIVE?"폰":window.ARCHIVE_WEB?"PC 홈페이지":window.archiveDesktop?"PC 프로그램":"브라우저";const b=photoStats();let extra="동기화 꺼짐";
+  if(G.on){try{const f=await findBackup(true);let refs=0,fill=0;
+      if(f){const R=await (await drive(`drive/v3/files/${f.id}?alt=media`,{},true)).json();const rm=new Map((R.items||[]).map(x=>[x.id,x]));
+        for(const x of (R.items||[]))if(x.photo)refs++;
+        for(const it of ITEMS){const r=rm.get(it.id);if(r&&r.photo&&(!it.photo||String(it.photo).startsWith("idb:"))&&it.photo!==r.photo){it.photo=r.photo;fill++}}}
+      const remote=await listPhotos(true);const pr=await resolvePhotos(remote,true);if(pr.got||fill){await persistAll();if(typeof renderPins==="function")renderPins()}
+      extra=`드라이브 기록 속 사진 ${refs} · 드라이브 사진 파일 ${remote.size} · 번호 채움 ${fill} · 받음 ${pr.got} · 못 받음 ${pr.miss}`}catch(e){extra="진단 실패: "+String(e&&e.message||e).slice(0,80)}}
+  const a=photoStats();devLog({k:"warn",host:"사진 진단",msg:`${dev} · 기록 ${ITEMS.length} · 사진(전) 파일 ${b.data}/번호 ${b.idb}/주소 ${b.http}/없음 ${b.none} → (후) ${a.data}/${a.idb}/${a.http}/${a.none} · ${extra}`})}
+async function sendIssues(){try{await photoDiag()}catch(e){}const fresh=issueEntries();const ver=String(window.ARCHIVE_VERSION||"");
   try{toast("문제함에 보내는 중…");
     const q=encodeURIComponent(`name='${ISSUE_FILE}' and trashed=false`);const r=await drive(`drive/v3/files?spaces=drive&q=${q}&fields=files(id,description)&orderBy=modifiedTime desc`,{},true);const f0=((await r.json()).files||[])[0];
     let box={app:"archive-issues",v:1,issues:[]},fid=f0&&f0.id;
