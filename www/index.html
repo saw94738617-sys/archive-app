@@ -30,6 +30,15 @@ body{margin:0;background:var(--outside);color:var(--indigo);font-family:var(--bo
   .viewsw button{border:0;background:none;border-radius:999px;padding:7px 14px;font-weight:700;font-size:13px;color:#6b6a63}
   .viewsw button[aria-pressed="true"]{background:#1f2a44;color:#f3efe4}
 }
+/* PC(설치 프로그램 · 홈페이지): 핸드폰 틀 없이 화면을 꽉 채워요 */
+html.pcmode body{padding:0;display:block;height:100vh}
+html.pcmode .device{width:100%;height:100vh;border-radius:0;padding:0;background:none;box-shadow:none}
+html.pcmode .app{border-radius:0}
+html.pcmode .viewsw{display:none}
+html.pcmode .app .board{max-width:1480px;margin:0 auto;padding-left:32px;padding-right:32px}
+html.pcmode .app .masonry.ranked{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))!important;column-gap:16px;row-gap:10px}
+html.pcmode .app .masonry.ranked[data-cols="1"]{grid-template-columns:repeat(auto-fill,minmax(320px,1fr))!important}
+html.pcmode .app .masonry.ranked[data-cols="4"]{grid-template-columns:repeat(auto-fill,minmax(160px,1fr))!important}
 .app{flex:1;color:var(--indigo);background:var(--cream);overflow:hidden;overflow:clip;position:relative;container:app/inline-size}
 
 /* ---------- 폴드 펼침 · 넓은 화면 ---------- */
@@ -581,6 +590,10 @@ body{margin:0;background:var(--outside);color:var(--indigo);font-family:var(--bo
 .oddsec{text-align:center}.oddbtn{border:1px dashed var(--line,#3a3f4b);background:none;color:inherit;opacity:.7;border-radius:10px;padding:10px 14px;font-size:13px}
 .oddbox{margin-top:10px;display:flex;flex-direction:column;gap:8px;text-align:left}.oddchips{display:flex;flex-wrap:wrap;gap:6px}.oddchips button{border:1px solid var(--line,#3a3f4b);background:none;color:inherit;border-radius:999px;padding:6px 12px;font-size:12px}.oddchips button[aria-pressed="true"]{background:#d98b55;color:#111;border-color:transparent}
 .oddbox input{border:1px solid var(--line,#3a3f4b);background:transparent;color:inherit;border-radius:10px;padding:10px;font-size:13px}
+.pastebar{position:fixed;right:20px;bottom:20px;z-index:9999;width:min(380px,calc(100vw - 40px));background:#141a2e;color:#f3efe4;border:1px solid #2a3350;border-radius:14px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.pastebar[hidden]{display:none}.pb-t{font-weight:800;font-size:14px}.pb-u{font-size:12px;color:#a9b0c2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:2px 0 10px}
+.pb-r{display:flex;gap:6px;align-items:center}.pb-r button{border:1px solid #2a3350;background:#1f2742;color:inherit;border-radius:8px;padding:7px 11px;font:inherit;font-size:13px;cursor:pointer;min-height:36px}
+.pb-r button.on{border-color:#d98b55;color:#d98b55;font-weight:800}.pb-r .pb-main{background:#d98b55;color:#141a2e;border-color:transparent;font-weight:800}.pb-r .pb-x{margin-left:auto;background:none;border:0;color:#a9b0c2}
 .brl{display:flex;gap:6px;align-items:stretch}.brl a{flex:1;min-width:0}.brl-del{flex:none;width:40px;border:0;border-radius:10px;background:transparent;color:var(--muted);font-size:14px}
 .brlinks a em{font-style:normal;font-family:var(--mono);font-size:11px;color:var(--muted);font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:55%}
 .brlinks .nolink{padding:10px 12px;border-radius:10px;border:1.5px dashed #d6cdb8;font-size:12.5px;color:var(--muted)}

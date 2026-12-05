@@ -9,3 +9,4 @@ desktop/dist/
 desktop/app/
 desktop/config.json
 desktop/icon.png
+tests/__pycache__/
