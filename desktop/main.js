@@ -39,6 +39,8 @@ function createMain() {
   /* 바깥 링크는 브라우저로 */
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/i.test(url)) shell.openExternal(url); return { action: "deny" }; });
   win.webContents.on("will-navigate", (e, url) => { if (!url.startsWith("file:")) { e.preventDefault(); if (/^https?:/i.test(url)) shell.openExternal(url); } });
+  /* 마우스 뒤로 버튼 → 아카이브 안에서 한 단계 뒤로 */
+  win.on("app-command", (_e, cmd) => { if (cmd === "browser-backward") win.webContents.executeJavaScript("history.back()").catch(() => {}); });
   /* 닫기 = 작업 표시줄로 숨기기 */
   win.on("close", e => {
     if (quitting) return;

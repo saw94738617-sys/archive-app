@@ -447,9 +447,13 @@ function onBack(){
   if(on("settings"))return click("setBack");
   if(document.querySelector(".drawer.on,.drawer.open,#app.menu-open")||($("menuBtn")&&$("menuBtn").getAttribute("aria-expanded")==="true"))return setMenu(false);
   if(!$("catView").hidden)return goHome();
-  if(AppP&&AppP.minimizeApp)AppP.minimizeApp();
+  if(AppP&&AppP.minimizeApp&&!window.__noExit)AppP.minimizeApp();
 }
 if(AppP)AppP.addListener("backButton",onBack);
+/* PC(홈페이지 · 설치 프로그램): 브라우저 뒤로가기(Alt+←, 마우스 뒤로 버튼, 스와이프)는 아카이브 안에서 한 단계 뒤로 · 첫 화면에서는 나가지 않아요 */
+if(window.ARCHIVE_WEB||window.archiveDesktop){window.__noExit=true;
+  try{history.replaceState({archive:0},"");history.pushState({archive:1},"")}catch(e){}
+  addEventListener("popstate",()=>{try{onBack()}catch(e){}try{history.pushState({archive:1},"")}catch(e){}})}
 window.archiveBack=onBack;
 
 /* ---------- 5) 시안 문구 → 실제 앱 문구 ---------- */
