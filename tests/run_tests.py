@@ -244,6 +244,19 @@ def run():
         check("PC 홈페이지: 링크 붙여넣기 → 위시 1순위로 저장 · 폰이 채울 표시", web, [True, "링크로 담음 · shop.example.com", "wish", "1", True])
         pg.close()
 
+        # ---- PC 홈페이지: 브라우저 뒤로가기는 앱 안에서 한 단계 뒤로, 첫 화면에서도 나가지 않음 ----
+        pg = b.new_page()
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.add_init_script("window.ARCHIVE_WEB=true;")
+        pg.goto(INDEX); pg.wait_for_timeout(1200)
+        pg.evaluate("()=>{const o=document.getElementById('ob');if(o)o.hidden=true;openRec()}"); pg.wait_for_timeout(200)
+        pg.go_back(); pg.wait_for_timeout(500)
+        r1 = pg.evaluate("()=>[rec.classList.contains('on'),location.href.startsWith('file:')]")
+        pg.go_back(); pg.wait_for_timeout(500); pg.go_back(); pg.wait_for_timeout(500)
+        r2 = pg.evaluate("()=>[!!document.getElementById('masonry'),location.href.includes('index.html')]")
+        check("PC: 뒤로가기 → 기록 창만 닫히고 홈페이지는 그대로", [r1, r2], [[False, True], [True, True]])
+        pg.close()
+
         print("기타 화면")
         pg = b.new_page()
         pg.on("pageerror", lambda e: errs.append(str(e)))
