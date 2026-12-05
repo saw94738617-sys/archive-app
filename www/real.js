@@ -1788,7 +1788,17 @@ function issueKey(x){const msg=String(x.msg||"").replace(/\s*·\s*[^·]*$/,m=>/�
 function issueEntries(){let L=[];try{L=JSON.parse(localStorage.getItem(LOGK)||"[]")}catch(e){}const since=+(localStorage.getItem("archive-report-at")||0);
   const by={};for(const x of L){if((x.t||0)<=since||!/^(fail|err|warn|user)$/.test(x.k))continue;const k=issueKey(x);const e=by[k]||(by[k]={key:k,kind:x.k,host:x.host||"",url:x.url||"",msg:String(x.msg||"").slice(0,200),count:0,first:x.t,last:x.t});e.count++;e.first=Math.min(e.first,x.t);e.last=Math.max(e.last,x.t)}
   return Object.values(by)}
-async function sendIssues(){const fresh=issueEntries();const ver=String(window.ARCHIVE_VERSION||"");
+/* 사진 진단: 문제 보내기 때마다 이 기기의 사진 상태를 남기고, 빠진 사진을 드라이브에서 한 번 더 받아 봐요 */
+function photoStats(){const c={data:0,idb:0,http:0,none:0};for(const it of ITEMS){const v=String(it.photo||"");if(!v)c.none++;else if(v.startsWith("data:"))c.data++;else if(v.startsWith("idb:"))c.idb++;else c.http++}return c}
+async function photoDiag(){const dev=NATIVE?"폰":window.ARCHIVE_WEB?"PC 홈페이지":window.archiveDesktop?"PC 프로그램":"브라우저";const b=photoStats();let extra="동기화 꺼짐";
+  if(G.on){try{const f=await findBackup(true);let refs=0,fill=0;
+      if(f){const R=await (await drive(`drive/v3/files/${f.id}?alt=media`,{},true)).json();const rm=new Map((R.items||[]).map(x=>[x.id,x]));
+        for(const x of (R.items||[]))if(x.photo)refs++;
+        for(const it of ITEMS){const r=rm.get(it.id);if(r&&r.photo&&(!it.photo||String(it.photo).startsWith("idb:"))&&it.photo!==r.photo){it.photo=r.photo;fill++}}}
+      const remote=await listPhotos(true);const pr=await resolvePhotos(remote,true);if(pr.got||fill){await persistAll();if(typeof renderPins==="function")renderPins()}
+      extra=`드라이브 기록 속 사진 ${refs} · 드라이브 사진 파일 ${remote.size} · 번호 채움 ${fill} · 받음 ${pr.got} · 못 받음 ${pr.miss}`}catch(e){extra="진단 실패: "+String(e&&e.message||e).slice(0,80)}}
+  const a=photoStats();devLog({k:"warn",host:"사진 진단",msg:`${dev} · 기록 ${ITEMS.length} · 사진(전) 파일 ${b.data}/번호 ${b.idb}/주소 ${b.http}/없음 ${b.none} → (후) ${a.data}/${a.idb}/${a.http}/${a.none} · ${extra}`})}
+async function sendIssues(){try{await photoDiag()}catch(e){}const fresh=issueEntries();const ver=String(window.ARCHIVE_VERSION||"");
   try{toast("문제함에 보내는 중…");
     const q=encodeURIComponent(`name='${ISSUE_FILE}' and trashed=false`);const r=await drive(`drive/v3/files?spaces=drive&q=${q}&fields=files(id,description)&orderBy=modifiedTime desc`,{},true);const f0=((await r.json()).files||[])[0];
     let box={app:"archive-issues",v:1,issues:[]},fid=f0&&f0.id;
