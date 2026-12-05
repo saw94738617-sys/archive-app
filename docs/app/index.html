@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>아카이브</title>
-<script>window.ARCHIVE_VERSION="0.1.138 웹";window.ARCHIVE_WEB=true;document.documentElement.classList.add("pcmode");window.ARCHIVE_GOOGLE_CLIENT="628094550104-csrvkgbh1glas2sssvhco52g6qm3bdiq.apps.googleusercontent.com";</script>
+<script>window.ARCHIVE_VERSION="0.1.139 웹";window.ARCHIVE_WEB=true;document.documentElement.classList.add("pcmode");window.ARCHIVE_GOOGLE_CLIENT="628094550104-csrvkgbh1glas2sssvhco52g6qm3bdiq.apps.googleusercontent.com";</script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Cormorant+Garamond:ital,wght@0,500;1,500&family=Noto+Sans+KR:wght@400;500;700;900&family=Noto+Serif+KR:wght@400;600&family=IBM+Plex+Mono:wght@400;600&display=swap">
 <style>
 /* Layout: mobile-first app screen. Full-bleed moving film hero with a transparent top bar (☰ 🔍 · logo · ＋ ♡), then a Pinterest-style masonry of items. Categories live in the ☰ drawer. Single look, denim-label palette. */
@@ -307,6 +307,8 @@ html.pcmode .app .masonry.ranked[data-cols="4"]{grid-template-columns:repeat(aut
 .acctme>i{font-style:normal;width:36px;height:36px;border-radius:50%;background:var(--indigo);color:var(--cream);display:grid;place-items:center;font-weight:700;flex:0 0 auto}
 .acctme>span{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere}
 .acctme small.ok{color:#2e7d4f!important}
+.repick{display:block;width:100%;margin:8px 0 2px;padding:10px;border-radius:12px;border:1px dashed var(--line,#cfc6b0);background:transparent;color:var(--indigo);font:inherit;font-size:13px}
+.repk{display:block;width:100%;margin-bottom:8px;padding:12px;border-radius:12px;border:1px solid var(--line,#cfc6b0);background:var(--paper);color:var(--indigo);font:inherit;font-size:14px}
 .pgal{margin-top:10px;color:var(--indigo);background:var(--paper);border-radius:14px;padding:12px;box-shadow:0 1px 0 #ddd5c1}
 .pgh{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:10px}
 .pgh b{font-size:13.5px}.pgh span{font-size:11px;color:var(--muted)}
@@ -1276,7 +1278,7 @@ const rec=$("rec");let recKind="arc",recCat="",recPhotoUrl="";
 function toast(t){const el=$("toast");el.textContent=t;el.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>el.hidden=true,2400)}
 function today(){const d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,10)}
 let editingId=null,recPhotoCleared=false;
-function openRec(){editingId=null;recPhotoCleared=false;
+function openRec(){editingId=null;recPhotoCleared=false;window.__pickOrig=null;
   $("recForm").reset();recCat="";recPhotoUrl="";catTried="";$("recErr").textContent="";
   document.querySelectorAll("#cats button").forEach(b=>b.setAttribute("aria-pressed","false"));$("subcats").hidden=true;$("subcats").innerHTML="";recSub="";
   const p=$("photo");p.classList.remove("has");p.querySelectorAll("img,.chg").forEach(x=>x.remove());if(typeof renderXPhotos==="function"){recExtra=[];recCands=[];recSel=[];renderXPhotos();renderPicker()}
@@ -1344,6 +1346,7 @@ function renderSellers(){
   const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
   $("sellerNote").textContent=recKind==="arc"?"⭐ 산 곳 표시":"앱에서 가격 · 품절을 확인해요";
   $("sellers").innerHTML=recSellers.map((s,i)=>`<div class="srow">${recKind==="arc"?`<button class="star" type="button" data-i="${i}" aria-pressed="${s.star}" aria-label="여기서 샀어요">★</button>`:`<span></span>`}<div class="sn"><b>${esc(s.shop)}${s.low?'<span class="low">최저가</span>':""}</b><small>${esc(s.url.replace(/^https?:\/\//,""))}</small>${/\(검색\)$/.test(s.shop||"")?`<button type="button" class="linkfix" data-linkfix="${i}">🔗 ${esc(s.shop.replace(/\s*\(검색\)$/,""))} 상품 링크 붙이기</button>`:""}</div><span class="sp">${esc(s.price||"")}</span><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(s.shop)} 열기">↗</a><button class="rm" type="button" data-rm="${i}" aria-label="삭제">✕</button></div>`).join("");
+  {const can=!window.ARCHIVE_WEB&&window.ARCHIVE_NATIVE&&recSellers.some(x=>x.url&&!(window.archiveNoFetch&&window.archiveNoFetch(x.url))&&!/\(검색\)$/.test(x.shop||""));if(can)$("sellers").insertAdjacentHTML("beforeend",'<button type="button" class="repick" id="repickBtn">🖼 판매처 사진에서 다시 고르기</button>')}
 }
 function addSeller(url){
   if(recSellers.some(s=>s.url===url))return false;
@@ -1619,7 +1622,7 @@ function openDetail(id){
     ${typeof alertHTML==="function"?alertHTML(it):""}
     ${typeof careHTML==="function"?careHTML(it):""}
     ${it.memo?`<div class="dsec"><h3>메모</h3><div class="dmemo">${escH(it.memo)}</div></div>`:""}
-    <div class="dacts">${wish?'<button class="buy" type="button" id="dtBuy">샀어요 · 아카이브로 옮기기</button>':""}<button class="del" type="button" id="dtDel">${wish?"위시에서 빼기":"기록 지우기"}</button><div id="dtConfirm"></div></div>`;
+    <div class="dacts">${!window.ARCHIVE_WEB&&window.ARCHIVE_NATIVE&&(it.sellers||[]).some(x=>x.url&&!(window.archiveNoFetch&&window.archiveNoFetch(x.url))&&!/\(검색\)$/.test(x.shop||""))?'<button class="repk" type="button" id="dtRepick">🖼 판매처 사진 다시 고르기</button>':""}${wish?'<button class="buy" type="button" id="dtBuy">샀어요 · 아카이브로 옮기기</button>':""}<button class="del" type="button" id="dtDel">${wish?"위시에서 빼기":"기록 지우기"}</button><div id="dtConfirm"></div></div>`;
   dt.classList.add("on");dt.setAttribute("aria-hidden","false");$("dtBody").scrollTop=0;$("dtBody").querySelectorAll(".sztwrap").forEach(w=>{const m=w.querySelector("th.mine")||w.querySelector("th.myc");if(m)w.scrollLeft=Math.max(0,m.offsetLeft-w.clientWidth/2+m.offsetWidth/2)});
 }
 function closeDetail(){dt.classList.remove("on");dt.setAttribute("aria-hidden","true")}
@@ -1637,6 +1640,7 @@ $("dtBody").addEventListener("click",async e=>{
   if(e.target.closest("#dtDel")){$("dtConfirm").innerHTML=`<div class="dconfirm"><span>${it.kind==="wish"?"위시에서 뺄까요?":"이 기록을 지울까요?"}</span><div><button class="no" type="button" data-no>취소</button><button class="yes" type="button" data-yes>지우기</button></div></div>`;return}
   if(e.target.closest("[data-no]")){$("dtConfirm").innerHTML="";return}
   if(e.target.closest("[data-yes]")){ITEMS.splice(ITEMS.indexOf(it),1);renderPins();updateCounts();closeDetail();toast("지웠어요");return}
+  if(e.target.closest("#dtRepick")){$("dtEdit").click();setTimeout(()=>{const b=$("repickBtn");if(b)b.click()},60);return}
   if(e.target.closest("#dtBuy")){it.kind="arc";it.date=today();it.priority="";renderPins();updateCounts();openDetail(it.id);toast("아카이브로 옮겼어요 · 구매일과 실제 가격은 수정에서 바꿔주세요");return}
 });
 $("dtEdit").onclick=()=>{
@@ -2254,7 +2258,7 @@ function renderPicker(){const pg=$("pgal");if(!pg)return;if(!recCands.length){pg
     <div class="pgrid">${recCands.map((u,i)=>{const n=recSel.indexOf(i);return `<button type="button" class="pc${n>=0?" on":""}" data-pc="${i}" aria-pressed="${n>=0}" aria-label="상품 사진 ${i+1}"><img src="${u}" alt=""><i>${n>=0?"①②③④⑤⑥⑦⑧⑨"[n]||n+1:""}</i></button>`}).join("")}</div>
     <div class="pga"><button type="button" data-pall>전부 고르기</button><button type="button" data-pnone>선택 해제</button></div>
     <p class="pgn">상품 페이지에서 가져온 사진이에요 · 다시 누르면 빠져요</p>`}
-function applyPick(){if(!recSel.length){recPhotoUrl="";recPhotoCleared=true;setPhotoPreview(editingId&&!recPhotoCleared?"":"");recExtra=[];renderXPhotos();return}
+function applyPick(){if(!recSel.length){const o=window.__pickOrig;if(o){recPhotoUrl=o.url;recPhotoCleared=false;recExtra=o.extra.slice();setPhotoPreview(o.prev);renderXPhotos();return}recPhotoUrl="";recPhotoCleared=true;setPhotoPreview(editingId&&!recPhotoCleared?"":"");recExtra=[];renderXPhotos();return}
   recPhotoUrl=recCands[recSel[0]];recExtra=recSel.slice(1).map(i=>recCands[i]);setPhotoPreview(recPhotoUrl);renderXPhotos()}
 function showPhotoPicker(){recCands=demoCands();if(!recPhotoUrl&&!$("photo").classList.contains("has")){recSel=[0];applyPick()}else recSel=[];renderPicker()}
 $("rec").addEventListener("click",e=>{

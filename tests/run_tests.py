@@ -239,6 +239,25 @@ def run():
         check("PC: 링크 복사 → 위시 2순위로 바로 담기", qa, [True, "TRIBAL TRACK JACKET - BLACK", "wish", "2"])
         pg.close()
 
+        # ---- 판매처 사진 다시 고르기: 저장된 링크에서 다시 읽어 고르고, 안 고르면 원래 사진 ----
+        import base64
+        PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+        pg = b.new_page()
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.route("https://img.test/**", lambda r: r.fulfill(status=200, content_type="image/png", body=PNG))
+        rp_pages = {"https://rp.test/p": '<html><head><title>T</title><meta property="og:image" content="https://img.test/1.png"><meta name="twitter:image" content="https://img.test/2.png"></head><body>' + "x" * 300 + '</body></html>'}
+        pg.add_init_script("window.__testPages=" + json.dumps(rp_pages) + ";window.Capacitor={isNativePlatform:()=>true,Plugins:{}};")
+        pg.goto(INDEX); pg.wait_for_timeout(1200)
+        rp = pg.evaluate("""async()=>{const o=document.getElementById('ob');if(o)o.hidden=true;
+          ITEMS.push({id:'rp1',kind:'wish',c:'top',name:'테아트리노 셔츠',photo:'data:image/png;base64,ORIG',photos:[],sellers:[{shop:'rp',url:'https://rp.test/p'}]});openDetail('rp1');
+          const btn=document.getElementById('dtRepick');if(!btn)return 'no button';btn.click();
+          for(let i=0;i<40&&recCands.length<2;i++)await new Promise(r=>setTimeout(r,150));
+          const n=recCands.length;document.querySelector('[data-pc="1"]').click();const picked=recPhotoUrl===recCands[1];
+          document.querySelector('[data-pc="1"]').click();const back=recPhotoUrl===''&&$('photo').querySelector('img').src.includes('ORIG');
+          return [n,picked,back]}""")
+        check("판매처 사진 다시 고르기: 2장 읽기 · 고르면 대표 · 다 빼면 원래 사진", rp, [2, True, True])
+        pg.close()
+
         # ---- PC 홈페이지: 붙여넣은 링크 → 저장하고 '폰이 채울 것' 표시 ----
         pg = b.new_page()
         pg.on("pageerror", lambda e: errs.append(str(e)))
@@ -250,6 +269,16 @@ def run():
           for(let i=0;i<40;i++){await new Promise(r=>setTimeout(r,300));const it=ITEMS.find(x=>(x.sellers||[]).some(s=>s.url==='https://shop.example.com/product/123'));if(it&&it.fillPending)return [shown,it.name,it.kind,String(it.priority),it.fillPending]}
           const it=ITEMS.find(x=>(x.sellers||[]).some(s=>s.url==='https://shop.example.com/product/123'));return [shown,it&&it.name,it&&it.kind,it&&String(it.priority),it&&it.fillPending]}""")
         check("PC 홈페이지: 링크 붙여넣기 → 위시 1순위로 저장 · 폰이 채울 표시", web, [True, "링크로 담음 · shop.example.com", "wish", "1", True])
+        pg.close()
+
+        # ---- PC 홈페이지: 기록 화면 '가져오기'는 시안 예시 사진 없이 링크만 담기 ----
+        pg = b.new_page()
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.add_init_script("window.ARCHIVE_WEB=true;")
+        pg.goto(INDEX); pg.wait_for_timeout(1200)
+        wf = pg.evaluate("""async()=>{const o=document.getElementById('ob');if(o)o.hidden=true;openRec();$('fLink').value='https://www.oursewinglab.com/shop_all/?idx=113';$('fetchBtn').click();
+          await new Promise(r=>setTimeout(r,1500));return [$('pgal').hidden,$('fetchStatus').textContent.includes('시안'),$('fName').value.startsWith('링크로 담음'),window.__fillPending]}""")
+        check("PC 홈페이지: 가져오기 → 가짜 예시 사진 없이 링크만 · 폰이 채울 표시", wf, [True, False, True, "https://www.oursewinglab.com/shop_all/?idx=113"])
         pg.close()
 
         # ---- PC 홈페이지: 브라우저 뒤로가기는 앱 안에서 한 단계 뒤로, 첫 화면에서도 나가지 않음 ----
