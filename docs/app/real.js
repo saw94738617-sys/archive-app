@@ -58,7 +58,7 @@ async function load(){
   const seeded=await getOne("meta","seeded");
   if(!seeded){await persist();await reqP(tx("meta","readwrite").objectStore("meta").put(Date.now(),"seeded"));return}
   const rows=await getAll("items");const keys=await getKeys("photos");keys.forEach(k=>knownPhotos.add(k));
-  const cache=new Map();const res=async v=>{if(typeof v!=="string"||!v.startsWith("idb:"))return v;const k=v.slice(4);if(!cache.has(k)){const d=await getOne("photos",k);cache.set(k,d||"");if(d)photoKey.set(d,k)}return cache.get(k)};
+  const cache=new Map();const res=async v=>{if(typeof v!=="string"||!v.startsWith("idb:"))return v;const k=v.slice(4);if(!cache.has(k)){const d=await getOne("photos",k);cache.set(k,d||v);if(d)photoKey.set(d,k)}return cache.get(k)}; /* 이 기기에 아직 없는 사진은 번호(idb:)를 그대로 둬요 → 동기화 때 드라이브에서 받아요 */
   const out=[];
   for(const r of rows){savedJson.set(r.id,JSON.stringify(r));const it={...r};for(const f of PF)if(it[f])it[f]=await res(it[f]);if(Array.isArray(it.photos))it.photos=(await Promise.all(it.photos.map(res))).filter(Boolean);out.push(it)}
   const order=(await getOne("meta","order"))||[];const pos=new Map(order.map((id,i)=>[id,i]));
@@ -1043,7 +1043,9 @@ function mergeRemote(R){const out={added:0,changed:0,removed:0,prefs:false};if(!
   for(const r of R.items){const ru=+r.upd||0,l=loc.get(r.id);
     if(DELS[r.id]&&DELS[r.id]>=ru)continue;
     if(!l){fresh.push(r);continue}
-    if(ru>(+l.upd||0)){Object.keys(l).forEach(k=>delete l[k]);Object.assign(l,r);out.changed++}}
+    if(ru>(+l.upd||0)){const keep={};PF.forEach(f=>{if(l[f]&&!r[f])keep[f]=l[f]});if(Array.isArray(l.photos)&&l.photos.length&&!(Array.isArray(r.photos)&&r.photos.length))keep.photos=l.photos;
+      Object.keys(l).forEach(k=>delete l[k]);Object.assign(l,r,keep);out.changed++}
+    else{let fill=false;PF.forEach(f=>{if(!l[f]&&r[f]){l[f]=r[f];fill=true}});if(!(Array.isArray(l.photos)&&l.photos.length)&&Array.isArray(r.photos)&&r.photos.length){l.photos=r.photos;fill=true}if(fill)out.changed++}}
   fresh.sort((a,b)=>(b.upd||0)-(a.upd||0));if(fresh.length){ITEMS.unshift(...fresh);out.added=fresh.length}
   for(let i=ITEMS.length-1;i>=0;i--){const it=ITEMS[i];if(DELS[it.id]&&DELS[it.id]>=(+it.upd||0)){ITEMS.splice(i,1);out.removed++}}
   for(const id of Object.keys(DELS))if(!ITEMS.some(x=>x.id===id)&&!FP.has(id)){}
@@ -1811,7 +1813,9 @@ async function sendIssues(){const fresh=issueEntries();const ver=String(window.A
     const lines=fresh.sort((a,b)=>b.count-a.count).slice(0,30).map(x=>`- ${x.host||"?"} · ${x.msg}${x.count>1?" (×"+x.count+")":""}${x.url?"\n    "+x.url:""}`);
     if(!lines.length){toast("새 문제가 없어요 · 문제함 연결은 실패했어요");return}
     toast("문제함 연결이 안 돼서 공유 창으로 보낼게요");await shareOut(`[아카이브 문제 보고] ${ver}\n`+lines.join("\n"));try{localStorage.setItem("archive-report-at",String(Date.now()))}catch(e){}}}
-window.archiveIssues={issueKey,issueEntries,devLog};
+window.archiveIssues={issueKey,issueEntries,devLog};window.archiveSync={mergeRemote};
+/* 한 번만: 예전 버전에서 빠진 사진을 되찾으려고 드라이브 기록을 다시 합쳐요 */
+try{if(!localStorage.getItem("archive-photofix1")){G.syncMod="";saveG();localStorage.setItem("archive-photofix1","1")}}catch(e){}
 /* 캡처로 넣은 'OO (검색)': 그 앱에서 검색 화면을 열고, 사용자가 상품을 골라 공유하면 진짜 링크로 바뀌어요 */
 document.addEventListener("click",e=>{const b=e.target.closest("[data-linkfix]");if(!b)return;e.preventDefault();const s=recSellers[+b.dataset.linkfix];if(!s)return;
   const nm=s.shop.replace(/\s*\(검색\)$/,"");window.open(s.url,"_blank","noopener");toast(`${nm}에서 상품을 열고 공유 → 아카이브를 누르면 이 자리에 들어가요`)});
