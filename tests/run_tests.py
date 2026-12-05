@@ -154,6 +154,10 @@ def run():
         check("오리엔탈(쇼피파이 · 엔화): 전체 이름 · 브랜드 꼬리 떼기 · ¥104,500", rd("https://os.test/products/012-plain-toe", "[P.name,P.brand,P.price,P.currency]"), ["012 plain toe Cordovan #Burgundy (FG-3030)", "Oriental Shoemaker", 104500, "JPY"])
         osfix = pg.evaluate("""async()=>{const it={id:'osx',kind:'arc',brand:'Oriental Shoemaker Online Shop',name:'#Burgundy (FG-3030)',price:'₩866',sellers:[{shop:'Oriental',url:'https://os.test/products/012-plain-toe'}]};await window.archiveRefresh(it,true);return [it.name,it.brand,it.price]}""")
         check("이미 저장된 오리엔탈 기록 바로잡기", osfix, ["012 plain toe Cordovan #Burgundy (FG-3030)", "Oriental Shoemaker", "¥104,500"])
+        ph = pg.evaluate("""()=>{const keep=ITEMS.slice();ITEMS.length=0;ITEMS.push({id:'m1',kind:'arc',c:'outer',name:'A',photo:'data:image/png;base64,AAA',upd:1},{id:'m2',kind:'arc',c:'outer',name:'B',photo:'',upd:5});
+          window.archiveSync.mergeRemote({app:'archive',items:[{id:'m1',kind:'arc',c:'outer',name:'A2',upd:9},{id:'m2',kind:'arc',c:'outer',name:'B',photo:'idb:k2',upd:5}],dels:{}});
+          const r=[ITEMS.find(x=>x.id==='m1').photo.slice(0,10),ITEMS.find(x=>x.id==='m1').name,ITEMS.find(x=>x.id==='m2').photo,pinHTML(ITEMS.find(x=>x.id==='m2')).includes('src="idb:')];ITEMS.length=0;keep.forEach(x=>ITEMS.push(x));return r}""")
+        check("사진 동기화: 사진 없는 기록이 덮어도 사진 유지 · 빠진 사진 번호 채우기 · 번호는 그림으로 안 그림", ph, ["data:image", "A2", "idb:k2", False])
         check("이름으로 카테고리 자동 선택", cats, ["outer/coat", "outer/jacket", "bottom/denim", "top/tee", "shoes/boots", "acc/hat"])
         check("비긴202 '1size(예약발송)'", pg.evaluate(f"['1size(12월10일 예약발송)','2사이즈','SIZE 3'].map({A}.sizeKey)"), ["1", "2", "3"])
         txt = "<p>사이즈<br>-1사이즈 : 허리 37.5cm / 밑위 33.5cm / 허벅지 33cm / 밑단 29cm / 총장<br>107cm<br>-2사이즈 : 허리 39.5cm / 밑위 34cm / 허벅지 34cm / 밑단 30cm / 총장<br>108cm</p><p>모델 정보<br>-Height 178cm / Bust 86cm / Waist 66cm / 2사이즈</p>"
