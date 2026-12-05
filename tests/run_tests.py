@@ -227,6 +227,19 @@ def run():
         check("PC: 링크 복사 → 위시 2순위로 바로 담기", qa, [True, "TRIBAL TRACK JACKET - BLACK", "wish", "2"])
         pg.close()
 
+        # ---- PC 홈페이지: 붙여넣은 링크 → 저장하고 '폰이 채울 것' 표시 ----
+        pg = b.new_page()
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.add_init_script("window.ARCHIVE_WEB=true;")
+        pg.goto(INDEX); pg.wait_for_timeout(1200)
+        web = pg.evaluate("""async()=>{document.dispatchEvent(Object.assign(new Event('paste',{bubbles:true}),{clipboardData:{items:[],getData:()=>'https://shop.example.com/product/123'}}));
+          await new Promise(r=>setTimeout(r,200));const bar=document.getElementById('pasteBar');const shown=!bar.hidden;
+          bar.querySelector('[data-pp="1"]').click();bar.querySelector('[data-pb="wish"]').click();
+          for(let i=0;i<40;i++){await new Promise(r=>setTimeout(r,300));const it=ITEMS.find(x=>(x.sellers||[]).some(s=>s.url==='https://shop.example.com/product/123'));if(it&&it.fillPending)return [shown,it.name,it.kind,String(it.priority),it.fillPending]}
+          const it=ITEMS.find(x=>(x.sellers||[]).some(s=>s.url==='https://shop.example.com/product/123'));return [shown,it&&it.name,it&&it.kind,it&&String(it.priority),it&&it.fillPending]}""")
+        check("PC 홈페이지: 링크 붙여넣기 → 위시 1순위로 저장 · 폰이 채울 표시", web, [True, "링크로 담음 · shop.example.com", "wish", "1", True])
+        pg.close()
+
         print("기타 화면")
         pg = b.new_page()
         pg.on("pageerror", lambda e: errs.append(str(e)))

@@ -316,6 +316,12 @@ function stamp(){const d=new Date();return `${d.getMonth()+1}/${d.getDate()} ${S
 async function realFetch(){
   let v=pickUrl($("fLink").value);
   if(!okUrl(v)){$("fetchStatus").textContent="https:// 로 시작하는 쇼핑몰 링크를 붙여넣어 주세요.";return}
+  if(window.ARCHIVE_WEB){const raw=$("fLink").value;addSeller(v);const nm=nameFromShare(raw);if(nm&&!$("fName").value)$("fName").value=nm;
+    {const nb=noFetchBrand(v);if(nb&&!$("fBrand").value)$("fBrand").value=nb}
+    if(!$("fName").value){let h="";try{h=new URL(v).hostname.replace(/^www\.|^m\./,"")}catch(e){}$("fName").value="링크로 담음 · "+h}
+    window.__fillPending=v;$("fLink").value="";
+    $("fetchStatus").innerHTML=noFetch(v)?"이 쇼핑몰은 앱이 읽지 않는 곳이라 링크만 넣었어요 · 이름은 직접 적거나 캡처를 붙여넣어 주세요":"PC 홈페이지는 쇼핑몰을 직접 못 읽어요 · 저장하면 <b>폰 아카이브</b>가 다음 동기화 때 사진 · 가격 · 재고 · 사이즈표를 채워요";
+    if(noFetch(v))window.__fillPending=null;return}
   $("fetchStatus").innerHTML='<span class="spin"></span>상품 페이지 읽는 중…';$("fetchBtn").disabled=true;
   try{
     const raw=$("fLink").value;try{v=await resolveLink(v)}catch(e){}
@@ -532,7 +538,12 @@ if(window.ARCHIVE_DEV){
 
 /* ---------- 8) Google 로그인 · 드라이브 자동 백업 ---------- */
 const GCLIENT=window.ARCHIVE_GOOGLE_CLIENT||"";
-const SL=NATIVE?plug("SocialLogin"):null;
+const SL=NATIVE?plug("SocialLogin"):(window.ARCHIVE_WEB?webSL():null);
+/* PC 홈페이지: 구글 로그인 (Google Identity Services · 이 브라우저에서만) */
+function webSL(){const load=()=>new Promise((ok,no)=>{if(window.google&&google.accounts&&google.accounts.oauth2)return ok();const sc=document.createElement("script");sc.src="https://accounts.google.com/gsi/client";sc.async=true;sc.onload=()=>ok();sc.onerror=()=>no(new Error("구글 로그인 창을 불러오지 못했어요"));document.head.appendChild(sc)});
+  const ask=prompt=>new Promise((ok,no)=>{load().then(()=>{const c=google.accounts.oauth2.initTokenClient({client_id:GCLIENT,scope:SCOPES.join(" "),prompt,callback:r=>r&&r.access_token?ok(r):no(new Error((r&&r.error)||"로그인 실패")),error_callback:e=>no(new Error((e&&e.type)||"로그인 취소"))});c.requestAccessToken()}).catch(no)});
+  const wrap=async r=>{let p={};try{p=await (await fetch("https://www.googleapis.com/oauth2/v3/userinfo",{headers:{Authorization:"Bearer "+r.access_token}})).json()}catch(e){}return {result:{accessToken:{token:r.access_token},profile:{email:p.email||"",name:p.name||"",imageUrl:p.picture||""}}}};
+  return {initialize:async()=>{await load()},login:async()=>wrap(await ask("consent")),refresh:async()=>wrap(await ask("")),logout:async()=>({})}}
 const SCOPES=["email","profile","https://www.googleapis.com/auth/drive.appdata","https://www.googleapis.com/auth/drive.file"];
 const WF=(window.CapacitorWebFetch||window.fetch).bind(window);
 const BKNAME="archive-backup.json";
@@ -1418,7 +1429,13 @@ document.addEventListener("click",async e=>{if(!e.target.closest("#chartAll")||c
 window.archiveWatch={list:watchList,push:pushWatch,pull:pullWatch,now:()=>NTP&&NTP.alertsNow&&NTP.alertsNow()};
 
 /* ---------- 22) 사이즈표 사진 글자 읽기 (폰 안에서) ---------- */
-const OCR=NATIVE?plug("ArchiveOcr"):null;
+const OCR=NATIVE?plug("ArchiveOcr"):(window.ARCHIVE_WEB?webOcr():null);
+/* PC 홈페이지: 캡처 글자를 브라우저 안에서 읽어요 (밖으로 안 보내요) */
+function webOcr(){let lib=null;const load=()=>lib||(lib=new Promise((ok,no)=>{if(window.Tesseract)return ok(window.Tesseract);const sc=document.createElement("script");sc.src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";sc.onload=()=>ok(window.Tesseract);sc.onerror=()=>{lib=null;no(new Error("글자 읽기 도구를 불러오지 못했어요"))};document.head.appendChild(sc)}));
+  return {read:async o=>{const T=await load();const img=await new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>no(new Error("그림을 열지 못했어요"));i.src=o.data});
+    toast("캡처 글자 읽는 중… (처음엔 10초쯤 걸려요)");const {data}=await T.recognize(o.data,"kor+eng");
+    const words=(data.words||[]).filter(w=>w.text&&w.text.trim()).map(w=>({t:w.text.trim(),x:w.bbox.x0,y:w.bbox.y0,w:w.bbox.x1-w.bbox.x0,h:w.bbox.y1-w.bbox.y0}));
+    return {text:data.text||"",words,w:img.naturalWidth,h:img.naturalHeight}}}}
 function wordsToRows(words){const W=(words||[]).map(w=>({t:clean(w.t).replace(/^[\[\](){}|]+|[\[\](){}|]+$/g,"").trim(),x:+w.x,y:+w.y,w:+w.w,h:+w.h})).filter(w=>w.t);if(!W.length)return [];
   const hs=W.map(w=>w.h).sort((a,b)=>a-b),mh=hs[Math.floor(hs.length/2)]||10;
   W.forEach(w=>w.cy=w.y+w.h/2);W.sort((a,b)=>a.cy-b.cy);
@@ -1641,22 +1658,68 @@ function renderNeed(){try{const home=$("home");if(!home||typeof BR==="undefined"
   if(!el){el=document.createElement("button");el.type="button";el.id="needBar";el.className="needbar";const hero=home.querySelector(".hero");if(hero)hero.after(el);else home.prepend(el);el.onclick=()=>{BR.tab="brand";openBR()}}
   el.innerHTML=`<b>확인 필요</b> ${[cand?`공식몰 후보 ${cand}곳 맞는지 확인`:"",none?`공식몰 없는 브랜드 ${none}곳`:""].filter(Boolean).join(" · ")} <span>›</span>`}catch(e){}}
 window.renderNeed=renderNeed;
-/* PC 버전: 복사한 링크 · 캡처를 '담기' 누르면 뒤에서 채우고 저장까지 (한 번에 하나씩 차례로) */
-if(window.archiveDesktop){let q=Promise.resolve();
-  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-  const settled=async()=>{let calm=0;for(let i=0;i<80;i++){await sleep(500);const busy=!!document.querySelector("#fetchStatus .spin");calm=busy?0:calm+1;if(calm>=3)return}};
-  const quick=async p=>{
-    for(let i=0;i<240&&rec.classList.contains("on");i++)await sleep(500); /* 사용자가 기록 창을 쓰는 중이면 끝날 때까지 기다려요 */
-    openRec();setKind(p.kind==="arc"?"arc":"wish");
-    if(p.type==="url")await fromShare(p.url);else if(p.type==="image")await fromShot(p.data);
-    await settled();
-    if(p.kind!=="arc"&&p.prio){const b=document.querySelector(`#fPrio [data-p="${p.prio}"]`);if(b)b.click()}
-    const name=($("fName").value||"").trim();
-    if(!name){window.archiveDesktop.quickDone({ok:false,msg:"이름을 찾지 못했어요 · 창에서 이어서 적어 주세요"});return}
-    $("recSave").click();await sleep(300);
-    const err=($("recErr")&&$("recErr").textContent||"").trim();
-    window.archiveDesktop.quickDone(err&&rec.classList.contains("on")?{ok:false,msg:err}:{ok:true,kind:p.kind,name})};
-  window.archiveDesktop.onQuickAdd(p=>{q=q.then(()=>quick(p)).catch(e=>window.archiveDesktop.quickDone({ok:false,msg:String(e&&e.message||e)}))})}
+if(window.ARCHIVE_WEB){document.addEventListener("click",e=>{if(!e.target.closest("#recSave"))return;const u=window.__fillPending;if(!u)return;window.__fillPending=null;
+  setTimeout(async()=>{const it=ITEMS.find(x=>(x.sellers||[]).some(s=>s.url===u));if(!it)return;it.fillPending=true;it.upd=Date.now();await persistAll();if(G.on)try{await syncNow(false)}catch(e){}},500)},true)}
+/* 폰: PC 홈페이지에서 링크로 담은 옷을 채워요 (사진 · 이름 · 가격 · 재고 · 사이즈표) */
+let fillBusy=false;
+async function fillPendingItems(){if(!NATIVE||fillBusy)return;const list=ITEMS.filter(x=>x.fillPending);if(!list.length)return;fillBusy=true;let n=0;
+  try{for(const it of list){const s=(it.sellers||[]).find(x=>/^https?:/.test(x.url||"")&&!noFetch(x.url));if(!s){it.fillPending=false;continue}
+    try{const P=await readProduct(s.url);
+      if(P.name&&(/^링크로 담음/.test(it.name||"")||!it.name))it.name=clean(P.name);
+      if(P.brand&&!it.brand)it.brand=brandTail(P.brand);
+      if(!it.price&&P.price!=null)it.price=fmtPrice(P.price,P.currency);
+      if(!it.photo&&P.images&&P.images[0])it.photo=P.images[0];
+      if(!it.chart&&P.chart)it.chart=P.chart;
+      if(it.catGuess&&typeof CAT_GUESS!=="undefined"){const g=CAT_GUESS.find(([id,re])=>CATS.some(c=>c.id===id)&&re.test(it.name));if(g){it.c=g[0];const sb=g[2].find(([sid,re])=>re.test(it.name));it.s=sb?sb[0]:""}delete it.catGuess}
+      s.shop=s.shop||P.shop||"";
+      await refreshItem(it,true);it.fillPending=false;it.upd=Date.now();n++}catch(e){devLog({k:"fail",host:(()=>{try{return new URL(s.url).hostname}catch(_){return ""}})(),url:s.url,msg:"PC에서 담은 옷 채우기 실패: "+String(e&&e.message||e).slice(0,80)})}
+    await new Promise(r=>setTimeout(r,1200))}}
+  finally{fillBusy=false}
+  if(n){await persistAll();if(typeof renderPins==="function")renderPins();toast(`PC에서 담은 옷 ${n}개를 채웠어요`);if(G.on)try{await syncNow(false)}catch(e){}}}
+window.archiveFillPending=fillPendingItems;
+if(NATIVE){setTimeout(fillPendingItems,9000);setInterval(fillPendingItems,120000)}
+if(window.archiveDesktop||window.ARCHIVE_WEB)document.documentElement.classList.add("pcmode");
+/* PC(설치 · 홈페이지): 복사 · 붙여넣기한 링크나 캡처를 '담기' 누르면 뒤에서 채우고 저장까지 (한 번에 하나씩) */
+let quickQ=Promise.resolve();
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function quickAdd(p,done){
+  for(let i=0;i<240&&rec.classList.contains("on");i++)await sleep(500);
+  openRec();setKind(p.kind==="arc"?"arc":"wish");
+  if(p.type==="url"){if(window.ARCHIVE_WEB){$("fLink").value=p.url;await realFetch()}else await fromShare(p.url)}else if(p.type==="image")await fromShot(p.data);
+  {let calm=0;for(let i=0;i<80;i++){await sleep(500);const busy=!!document.querySelector("#fetchStatus .spin");calm=busy?0:calm+1;if(calm>=3)break}}
+  if(p.kind!=="arc"&&p.prio){const b=document.querySelector(`#fPrio [data-p="${p.prio}"]`);if(b)b.click()}
+  const name=($("fName").value||"").trim();
+  if(!name){done({ok:false,msg:"이름을 찾지 못했어요 · 창에서 이어서 적어 주세요"});return}
+  /* 카테고리를 못 정했으면 일단 첫 칸에 두고, 나중에 이름이 채워지면 다시 골라요 */
+  let guessCat=false;if(!recCat){try{if(typeof autoCat==="function"){catTried="";autoCat()}}catch(e){}if(!recCat){const b=document.querySelector("#cats button[data-c]");if(b){b.click();guessCat=true}}}
+  $("recSave").click();await sleep(300);
+  const err=($("recErr")&&$("recErr").textContent||"").trim();
+  if(guessCat&&!(err&&rec.classList.contains("on"))){const it=ITEMS[ITEMS.length-1]&&ITEMS.find(x=>x.name===name&&!x.catGuess&&Date.now()-(x.upd||x.t||0)<10000)||ITEMS.find(x=>x.name===name);if(it){it.catGuess=true;persistAll()}}
+  done(err&&rec.classList.contains("on")?{ok:false,msg:err}:{ok:true,kind:p.kind,name})}
+function queueQuick(p,done){quickQ=quickQ.then(()=>quickAdd(p,done)).catch(e=>done({ok:false,msg:String(e&&e.message||e)}))}
+window.archiveQuick=queueQuick;
+if(window.archiveDesktop)window.archiveDesktop.onQuickAdd(p=>queueQuick(p,r=>window.archiveDesktop.quickDone(r)));
+if(window.ARCHIVE_WEB){try{if(!localStorage.getItem("archive-web-hint")){setTimeout(()=>toast("PC 홈페이지 · 쇼핑몰 링크나 캡처를 Ctrl+V로 붙여넣으면 바로 담아요"),2500);localStorage.setItem("archive-web-hint","1")}}catch(e){}}
+/* 홈페이지: Ctrl+V로 링크 · 캡처 붙여넣기 → 오른쪽 아래 '담을까요?' */
+if(window.ARCHIVE_WEB){
+  const bar=document.createElement("div");bar.id="pasteBar";bar.className="pastebar";bar.hidden=true;document.body.appendChild(bar);
+  let cur=null,prio=0,timer=null;
+  const hide=()=>{bar.hidden=true;cur=null;clearTimeout(timer)};
+  const offer=p=>{cur=p;prio=0;clearTimeout(timer);
+    bar.innerHTML=`<div class="pb-t">${p.type==="image"?"캡처를 담을까요?":"이 링크를 담을까요?"}</div><div class="pb-u">${p.type==="image"?"캡처에서 브랜드 · 이름 · 가격을 읽어요":escH((()=>{try{const u=new URL(p.url);return u.hostname.replace(/^www\./,"")+u.pathname}catch(e){return p.url}})())}</div>
+      <div class="pb-r"><button type="button" class="pb-main" data-pb="wish">위시</button><button type="button" data-pp="1">1</button><button type="button" data-pp="2">2</button><button type="button" data-pp="3">3</button><button type="button" data-pb="arc">샀어요</button><button type="button" class="pb-x" data-pb="no" aria-label="닫기">✕</button></div>`;
+    bar.hidden=false;timer=setTimeout(hide,12000)};
+  bar.addEventListener("click",e=>{const pp=e.target.closest("[data-pp]");if(pp){prio=+pp.dataset.pp;bar.querySelectorAll("[data-pp]").forEach(x=>x.classList.toggle("on",x===pp));clearTimeout(timer);return}
+    const b=e.target.closest("[data-pb]");if(!b||!cur)return;const p=cur;hide();if(b.dataset.pb==="no")return;
+    toast(p.type==="image"?"캡처 읽는 중…":"담는 중…");queueQuick({...p,kind:b.dataset.pb,prio},r=>toast(r.ok?(r.kind==="arc"?"아카이브에 담았어요 · ":"위시에 담았어요 · ")+r.name:(r.msg||"담지 못했어요")))});
+  const typing=t=>t&&(t.tagName==="INPUT"||t.tagName==="TEXTAREA"||t.isContentEditable);
+  document.addEventListener("paste",e=>{if(typing(e.target))return;const dt=e.clipboardData;if(!dt)return;
+    const f=[...dt.items||[]].find(x=>x.type&&x.type.startsWith("image/"));
+    if(f){const file=f.getAsFile();if(!file)return;e.preventDefault();const rd=new FileReader();rd.onload=()=>offer({type:"image",data:rd.result});rd.readAsDataURL(file);return}
+    const t=(dt.getData("text")||"").trim();if(/^https?:\/\/\S+$/i.test(t)){e.preventDefault();offer({type:"url",url:t})}});
+  document.addEventListener("dragover",e=>{if([...(e.dataTransfer&&e.dataTransfer.types||[])].includes("Files"))e.preventDefault()});
+  document.addEventListener("drop",e=>{const f=[...(e.dataTransfer&&e.dataTransfer.files||[])].find(x=>x.type.startsWith("image/"));if(!f||typing(e.target))return;e.preventDefault();const rd=new FileReader();rd.onload=()=>offer({type:"image",data:rd.result});rd.readAsDataURL(f)});
+}
 /* 열 때 자동 확인: 상세는 1시간, 위시 목록은 3시간 지난 옷만 · 한 곳씩 천천히 (큰 플랫폼 제외) */
 const readable=it=>(it.sellers||[]).some(x=>/^https?:/.test(x.url||"")&&!noFetch(x.url));
 const stale=(it,ms)=>Math.max(0,...(it.sellers||[]).filter(x=>!noFetch(x.url||"")).map(x=>x.ckAt||0))<Date.now()-ms;
