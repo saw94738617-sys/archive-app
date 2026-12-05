@@ -31,7 +31,7 @@ function hashStr(s){let h1=0xdeadbeef,h2=0x41c6ce57;const step=Math.max(1,Math.f
 const photoKey=new Map();            /* dataURL → 저장 키 */
 const knownPhotos=new Set();         /* DB에 이미 있는 사진 키 */
 const savedJson=new Map();           /* 아이템 id → 마지막 저장 JSON */
-const PF=["photo","chartImg"];
+const PF=["photo","chartImg","cut"];
 function toRef(u){if(typeof u!=="string"||!u.startsWith("data:"))return u;let k=photoKey.get(u);if(!k){k=hashStr(u);photoKey.set(u,k)}return "idb:"+k}
 function packItem(it){const o=JSON.parse(JSON.stringify(it,(k,v)=>k==="photo"||k==="chartImg"?undefined:k==="photos"?undefined:v));
   PF.forEach(f=>{if(it[f])o[f]=toRef(it[f])});if(Array.isArray(it.photos))o.photos=it.photos.map(toRef);return o}
@@ -1671,6 +1671,40 @@ function renderNeed(){try{const home=$("home");if(!home||typeof BR==="undefined"
   if(!el){el=document.createElement("button");el.type="button";el.id="needBar";el.className="needbar";const hero=home.querySelector(".hero");if(hero)hero.after(el);else home.prepend(el);el.onclick=()=>{BR.tab="brand";openBR()}}
   el.innerHTML=`<b>확인 필요</b> ${[cand?`공식몰 후보 ${cand}곳 맞는지 확인`:"",none?`공식몰 없는 브랜드 ${none}곳`:""].filter(Boolean).join(" · ")} <span>›</span>`}catch(e){}}
 window.renderNeed=renderNeed;
+/* 옷만 보기: 단색 배경(흰색 · 회색 촬영)을 지워서 테마 색 위에 옷만 보여요.
+   - 모델 사진처럼 배경이 고르지 않으면 원래 사진 그대로
+   - 폰이 만들어서(쇼핑몰 사진도 읽을 수 있어서) 동기화로 PC에도 보내요 · PC는 자기 사진만 직접 만들어요 */
+function cutoutFrom(img){const MAX=640;let w=img.naturalWidth,h=img.naturalHeight;if(!w||!h)return null;const sc=Math.min(1,MAX/Math.max(w,h));w=Math.round(w*sc);h=Math.round(h*sc);
+  const cv=document.createElement("canvas");cv.width=w;cv.height=h;const cx=cv.getContext("2d",{willReadFrequently:true});cx.drawImage(img,0,0,w,h);
+  let id;try{id=cx.getImageData(0,0,w,h)}catch(e){return null}const d=id.data,N=w*h;
+  const border=[];for(let x=0;x<w;x++){border.push(x,(h-1)*w+x)}for(let y=0;y<h;y++){border.push(y*w,y*w+w-1)}
+  const med=k=>{const a=border.map(i=>d[i*4+k]).sort((p,q)=>p-q);return a[a.length>>1]};const bg=[med(0),med(1),med(2)];
+  const dist=i=>Math.abs(d[i*4]-bg[0])+Math.abs(d[i*4+1]-bg[1])+Math.abs(d[i*4+2]-bg[2]);
+  const TOL=48;let near=0;for(const i of border)if(dist(i)<TOL)near++;if(near/border.length<0.88)return null; /* 배경이 고르지 않으면 그대로 */
+  const mask=new Uint8Array(N),st=new Int32Array(N);let sp=0;for(const i of border)if(!mask[i]&&dist(i)<TOL){mask[i]=1;st[sp++]=i}
+  while(sp){const i=st[--sp],x=i%w;const nb=[x>0?i-1:-1,x<w-1?i+1:-1,i-w,i+w];for(const j of nb)if(j>=0&&j<N&&!mask[j]&&dist(j)<TOL){mask[j]=1;st[sp++]=j}}
+  /* 바닥 그림자(배경보다 조금 어두운 회색)도 배경에 붙어 있으면 지워요 · 색이 있거나 진한 부분(옷)은 남겨요 */
+  {const bl=(bg[0]+bg[1]+bg[2])/3;if(bl>150){const sh=i=>{const r=d[i*4],g=d[i*4+1],b=d[i*4+2];const l=(r+g+b)/3;return Math.max(r,g,b)-Math.min(r,g,b)<20&&l>bl-75&&l<=bl+10};
+    for(let i=0;i<N;i++)if(mask[i])st[sp++]=i;
+    while(sp){const i=st[--sp],x=i%w;const nb=[x>0?i-1:-1,x<w-1?i+1:-1,i-w,i+w];for(const j of nb)if(j>=0&&j<N&&!mask[j]&&sh(j)){mask[j]=1;st[sp++]=j}}}}
+  let fg=0,x0=w,y0=h,x1=0,y1=0;for(let i=0;i<N;i++)if(!mask[i]){fg++;const x=i%w,y=(i/w)|0;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
+  if(fg<N*0.04||fg>N*0.96)return null;
+  for(let i=0;i<N;i++){if(mask[i]){d[i*4+3]=0;continue}const x=i%w;const edge=(x>0&&mask[i-1])||(x<w-1&&mask[i+1])||(i>=w&&mask[i-w])||(i<N-w&&mask[i+w]);if(edge)d[i*4+3]=150}
+  cx.putImageData(id,0,0);const m=Math.round(Math.max(x1-x0,y1-y0)*0.04);x0=Math.max(0,x0-m);y0=Math.max(0,y0-m);x1=Math.min(w-1,x1+m);y1=Math.min(h-1,y1+m);
+  const out=document.createElement("canvas");out.width=x1-x0+1;out.height=y1-y0+1;out.getContext("2d").drawImage(cv,x0,y0,out.width,out.height,0,0,out.width,out.height);
+  return out.toDataURL("image/png")}
+async function photoData(u){if(!u)return null;if(u.startsWith("data:"))return u;if(u.startsWith("idb:"))return null;if(!NATIVE)return null;try{return await blobToDataURL(await getImageBlob(u))}catch(e){return null}}
+let cutBusy=false;
+async function makeCutouts(){if(cutBusy)return;cutBusy=true;let n=0;
+  try{for(const it of ITEMS){const src=it.photo;if(!src||String(src).startsWith("idb:"))continue;const sig=hashStr(String(src).slice(0,200)+String(src).length);
+      if(it.cutOf===sig)continue;if(!NATIVE&&!String(src).startsWith("data:"))continue;
+      const data=await photoData(src);if(!data)continue;
+      const img=await new Promise(ok=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>ok(null);i.src=data});if(!img)continue;
+      const c=cutoutFrom(img);it.cutOf=sig;if(c)it.cut=c;else delete it.cut;it.upd=Date.now();n++;await new Promise(r=>setTimeout(r,30))}}
+  finally{cutBusy=false}
+  if(n){await persistAll();if(typeof renderPins==="function")renderPins();if(G.on)try{await syncNow(false)}catch(e){}}}
+window.archiveCutout={cutoutFrom,makeCutouts};
+setTimeout(makeCutouts,6000);setInterval(makeCutouts,180000);
 if(window.ARCHIVE_WEB){document.addEventListener("click",e=>{if(!e.target.closest("#recSave"))return;const u=window.__fillPending;if(!u)return;window.__fillPending=null;
   setTimeout(async()=>{const it=ITEMS.find(x=>(x.sellers||[]).some(s=>s.url===u));if(!it)return;it.fillPending=true;it.upd=Date.now();await persistAll();if(G.on)try{await syncNow(false)}catch(e){}},500)},true)}
 /* 폰: PC 홈페이지에서 링크로 담은 옷을 채워요 (사진 · 이름 · 가격 · 재고 · 사이즈표) */
