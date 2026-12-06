@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   workflow_dispatch: {}
+  # 정기 배포: 3일마다 새벽 5시(한국 시간) = 전날 20시(UTC). 지난 배포 뒤 바뀐 게 있을 때만 배포해요
+  schedule:
+    - cron: "0 20 */3 * *"
 
 permissions:
   contents: write
@@ -11,12 +14,26 @@ permissions:
 
 jobs:
   build:
-    # 코드를 올리면 '빌드가 되는지'만 확인해요. 서명 · 릴리스 · 폰 알림은 커밋 메시지에 [배포]가 있거나 직접 실행할 때만.
+    # 코드를 올리면 '빌드가 되는지'만 확인해요. 서명 · 릴리스 · 폰 알림 · PC 홈페이지는 정기 배포(3일마다 새벽 5시) · [배포] 커밋 · 직접 실행 때만.
     runs-on: ubuntu-latest
+    outputs:
+      deploy: ${{ steps.ver.outputs.deploy }}
     env:
       DEPLOY: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[배포]') }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: 배포할지 정하기
+        id: plan
+        run: |
+          LAST=$(git tag -l 'v0.1.*' | sort -V | tail -1)
+          echo "지난 배포: ${LAST:-없음}"
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            if [ -z "$LAST" ] || [ -n "$(git diff --name-only "$LAST" HEAD -- . ':!docs' ':!*.md')" ]; then echo "DEPLOY=true" >> "$GITHUB_ENV"; echo "정기 배포: 바뀐 게 있어요"; else echo "DEPLOY=false" >> "$GITHUB_ENV"; echo "정기 배포: 바뀐 게 없어서 건너뛰어요"; fi
+          fi
+          echo "LAST_TAG=$LAST" >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@v5
         with:
@@ -55,7 +72,23 @@ jobs:
 
       - name: 버전 정하기
         id: ver
-        run: echo "name=0.1.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "name=0.1.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          echo "deploy=$DEPLOY" >> "$GITHUB_OUTPUT"
+          echo "배포: $DEPLOY"
+
+      # PC 홈페이지(docs/app)도 폰과 같은 버전으로 — 배포 때만 만들어서 저장소에 올려요 (GitHub Pages가 바로 보여 줘요)
+      - name: PC 홈페이지 만들기
+        if: env.DEPLOY == 'true'
+        run: |
+          ./tools/build-web.sh "${{ steps.ver.outputs.name }} 웹"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/app
+          if git diff --cached --quiet; then echo "홈페이지 바뀐 것 없음"; else
+            git commit -q -m "PC 홈페이지 ${{ steps.ver.outputs.name }}"
+            for i in 1 2 3; do git pull -q --rebase --autostash origin main && git push -q origin HEAD:main && break; sleep 5; done
+          fi
 
       - name: 앱 버전 표시 바꾸기
         run: |
@@ -143,7 +176,11 @@ jobs:
       - name: 업데이트 내용 정리
         if: env.DEPLOY == 'true'
         run: |
-          git log -1 --pretty=%B | grep -v -E "Co-Authored-By|Claude-Session|^\s*$" | grep -v -F "[배포]" > notes.md || true
+          if [ "${{ github.event_name }}" = "schedule" ] && [ -n "$LAST_TAG" ]; then
+            git log --no-merges --pretty='- %s' "$LAST_TAG"..HEAD -- . ':!docs' | grep -v -E "^- PC 홈페이지 0\.1\." > notes.md || true
+          else
+            git log -1 --pretty=%B | grep -v -E "Co-Authored-By|Claude-Session|^\s*$" | grep -v -F "[배포]" > notes.md || true
+          fi
           printf '\n폰에서 이 페이지를 열고 APK를 눌러 설치하세요. 덮어 설치하면 기록은 그대로 남아요.\n- archive-dev-*.apk : 내 폰용 (개발자 메뉴 있음)\n- archive-*.apk : 일반 버전\n' >> notes.md
           cat notes.md
 
@@ -191,7 +228,7 @@ jobs:
     needs: build
     runs-on: windows-latest
     env:
-      DEPLOY: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[배포]') }}
+      DEPLOY: ${{ needs.build.outputs.deploy }}
     defaults:
       run:
         shell: bash
