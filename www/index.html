@@ -310,6 +310,7 @@ html.pcmode .app .masonry.ranked[data-cols="4"]{grid-template-columns:repeat(aut
 .acctme small.ok{color:#2e7d4f!important}
 .repick{display:block;width:100%;margin:8px 0 2px;padding:10px;border-radius:12px;border:1px dashed var(--line,#cfc6b0);background:transparent;color:var(--indigo);font:inherit;font-size:13px}
 .repk{display:block;width:100%;margin-bottom:8px;padding:12px;border-radius:12px;border:1px solid var(--line,#cfc6b0);background:var(--paper);color:var(--indigo);font:inherit;font-size:14px}
+.pendchip{position:absolute;left:8px;bottom:8px;font-size:10.5px;padding:3px 8px;border-radius:999px;background:rgba(15,22,38,.72);color:#fff;z-index:2}.pendchip.miss{background:rgba(120,60,30,.8)}
 .ph2{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;line-height:1.2;padding:0 10px;word-break:break-all}.ph2 small{font-size:.48em;opacity:.65;letter-spacing:.04em}
 .pendph span{display:block;text-align:center;padding:0 12px}.pendph i{display:block;font-style:normal;font-size:22px;margin-bottom:6px}.pendph b{display:block;font-size:15px;letter-spacing:.02em;word-break:break-all}.pendph small{display:block;font-size:11px;opacity:.65;margin-top:10px;line-height:1.5;letter-spacing:0}
 .pgal{margin-top:10px;color:var(--indigo);background:var(--paper);border-radius:14px;padding:12px;box-shadow:0 1px 0 #ddd5c1}
@@ -1289,7 +1290,7 @@ function safeHref(u){u=String(u||"").trim();return /^https?:\/\//i.test(u)?u:"#"
 function toast(t){const el=$("toast");el.textContent=t;el.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>el.hidden=true,2400)}
 function today(){const d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,10)}
 let editingId=null,recPhotoCleared=false;
-function openRec(){editingId=null;recPhotoCleared=false;window.__pickOrig=null;window.__receipt=null;
+function openRec(){editingId=null;recPhotoCleared=false;window.__pickOrig=null;window.__receipt=null;window.__findOff=null;window.__shotPhoto=null;
   $("recForm").reset();recCat="";recPhotoUrl="";catTried="";$("recErr").textContent="";
   document.querySelectorAll("#cats button").forEach(b=>b.setAttribute("aria-pressed","false"));$("subcats").hidden=true;$("subcats").innerHTML="";recSub="";
   const p=$("photo");p.classList.remove("has");p.querySelectorAll("img,.chg").forEach(x=>x.remove());if(typeof renderXPhotos==="function"){recExtra=[];recCands=[];recSel=[];renderXPhotos();renderPicker()}
@@ -1409,6 +1410,7 @@ $("recSave").onclick=()=>{
   /* 이 화면에 없는 칸(주문 캡처 · 원래 사진 보기 · 칸별 시각 등)은 수정해도 그대로 */
   if(old)for(const k in old)if(!(k in it))it[k]=old[k];
   if(window.__receipt){it.receipt=window.__receipt;window.__receipt=null}
+  if(window.__findOff){it.findOff=window.__findOff;window.__findOff=null;if(window.__shotPhoto&&it.photo===window.__shotPhoto)it.photoIsShot=true}
   if(wasEdit)ITEMS[ITEMS.findIndex(x=>x.id===editingId)]=it;else ITEMS.unshift(it);
   renderPins();updateCounts();
   closeRec();
@@ -1591,7 +1593,7 @@ function phLabel(it,n){const nm=String(it.name||"");if(!/^링크로 담음/.test
   return `<span class="ph2"><small>링크로 담음</small>${escH((who||nm.replace(/^링크로 담음\s*·\s*/,"")).slice(0,18))}</span>`}
 function pinHTML(it){
   const wish=it.kind==="wish";
-  const _mto=(it.sellers||[]).length&&(it.sellers||[]).some(s=>s.mto)&&(it.sellers||[]).every(s=>s.mto||!(s.stock&&Object.keys(s.stock).length));const badge=(wish?`<div class="badge">WISH · ${prioNum(it.priority)}순위</div>`:"");
+  const _mto=(it.sellers||[]).length&&(it.sellers||[]).some(s=>s.mto)&&(it.sellers||[]).every(s=>s.mto||!(s.stock&&Object.keys(s.stock).length));const badge=(wish?`<div class="badge">WISH · ${prioNum(it.priority)}순위</div>`:"")+(it.findOff?`<div class="pendchip">📱 폰이 공식몰 찾는 중</div>`:it.offMiss?`<div class="pendchip miss">공식몰 못 찾음</div>`:"");
   const ph=it.photo&&!String(it.photo).startsWith("idb:")?(it.cut&&!it.noCut&&!String(it.cut).startsWith("idb:")&&cutOn()?`<div class="ph cutph" style="aspect-ratio:${it.ar||"4/5"}"><img loading="lazy" decoding="async" src="${escH(it.cut)}" alt="${escH(it.name)}">${badge}</div>`:`<div class="ph" style="aspect-ratio:${it.ar||"4/5"}"><img loading="lazy" decoding="async" src="${escH(it.photo)}" alt="${escH(it.name)}">${badge}</div>`)
     :it.fillPending?`<div class="ph bagph pendph"><span><i>🔗</i><b>${escH((()=>{if(it.brand)return it.brand;const u=((it.sellers||[])[0]||{}).url||"";try{const x=new URL(u),h=x.hostname.replace(/^(www|m)\./,"");const seg=(x.pathname.split("/")[1]||"");return /^(store\.kakao\.com|smartstore\.naver\.com|brand\.naver\.com)$/.test(h)&&/^[a-z0-9][a-z0-9_-]{1,40}$/i.test(seg)?seg:h.split(".")[0]}catch(e){return "링크"}})())}</b><small>${window.ARCHIVE_NATIVE&&!window.ARCHIVE_WEB?"PC에서 담은 링크<br>정보 가져오는 중…":"사진 대기 중<br>폰 앱 열면 완성"}</small></span>${badge}</div>`:`<div class="ph bagph">${phLabel(it,10)}${badge}</div>`;
   const sub=[catLabel(it.c,it.s),it.size,wish?"위시":""].filter(Boolean).map(escH).join(" · ");

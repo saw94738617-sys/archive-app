@@ -402,7 +402,7 @@ document.addEventListener("click",async e=>{
 /* 재고 다시 확인 */
 /* 빈 칸 채우기 (PC에서 담은 옷 · 반쯤 채워진 옷): '지금 확인' · 폰 자동 채우기가 같이 써요
    이름(비었거나 '링크로 담음') · 브랜드 · 대표 사진 · 가격 · 사이즈표 · 카테고리 추정 · '채울 것' 표시 */
-function fillBlanks(it,P,s){let ch=false;
+function fillBlanks(it,P,s){let ch=false;if(it.offMiss&&s&&s.url){delete it.offMiss;ch=true}
   if(P.name&&(!String(it.name||"").trim()||/^링크로 담음/.test(it.name||""))){it.name=clean(P.name);ch=true}
   if(P.brand&&!String(it.brand||"").trim()){it.brand=brandTail(P.brand);ch=true}
   if(!it.photo&&P.images&&P.images[0]){it.photo=P.images[0];ch=true}
@@ -1154,6 +1154,7 @@ async function syncNow(interactive){if(syncing)return syncing;syncing=(async()=>
   if(res.prefs)toast("다른 폰에서 바꾼 설정은 앱을 다시 열면 적용돼요");
   /* PC에서 링크로 담은 옷이 방금 들어왔으면 기다리지 않고 바로 채워요 */
   if(NATIVE&&(res.added||res.changed)&&ITEMS.some(x=>x.fillPending))setTimeout(()=>fillPendingItems(),400);
+  if(NATIVE&&(res.added||res.changed)&&ITEMS.some(x=>x.findOff))setTimeout(()=>fillFindOfficial().catch(()=>{}),900);
   if(typeof renderAcct==="function"&&$("acctCard"))renderAcct();return "ok"})();
   try{return await syncing}finally{syncing=null}}
 uploadBackup=syncNow;
@@ -1275,6 +1276,7 @@ syncNow=async function(interactive){if(syncing)return syncing;syncing=(async()=>
   if(res.prefs)toast("다른 폰에서 바꾼 설정은 앱을 다시 열면 적용돼요");
   /* PC에서 링크로 담은 옷이 방금 들어왔으면 기다리지 않고 바로 채워요 */
   if(NATIVE&&(res.added||res.changed)&&ITEMS.some(x=>x.fillPending))setTimeout(()=>fillPendingItems(),400);
+  if(NATIVE&&(res.added||res.changed)&&ITEMS.some(x=>x.findOff))setTimeout(()=>fillFindOfficial().catch(()=>{}),900);
   if(typeof renderAcct==="function"&&$("acctCard"))renderAcct();return "ok"})();
   try{return await syncing}finally{syncing=null}};
 uploadBackup=syncNow;window.archiveSync=syncNow;
@@ -1467,7 +1469,8 @@ async function fromShot(dataUrl){
     {const add=[O.no?"주문번호 "+O.no:"",O.option?"옵션 "+O.option:"",SRC?SRC.name+"에서 주문":""].filter(Boolean).join(" · ");if(add&&!$("fMemo").value.includes(O.no||add))$("fMemo").value=($("fMemo").value?$("fMemo").value+"\n":"")+add}
     window.__receipt=dataUrl;
     st.textContent=(og.length?"주문 내역에서 "+og.join(" · ")+" 읽었어요":"주문 내역 캡처예요 · 이름을 직접 적어 주세요")+" · 산 옷으로 저장하고 주문 캡처는 증거로 같이 보관해요";
-    const q=(O.title||S.title||"").trim();if(q&&(S.brand||$("fBrand").value)){try{await toOfficial(q,null,{ko:S.brand||$("fBrand").value,en:(S.ens||[])[0]||"",ens:S.ens||[],name:q})}catch(e){}
+    const q=(O.title||S.title||"").trim();if(q&&(S.brand||$("fBrand").value)&&window.ARCHIVE_WEB){window.__findOff={ko:S.brand||$("fBrand").value,en:(S.ens||[])[0]||"",ens:S.ens||[],name:q};st.textContent+=" · 공식몰 사진 · 사이즈표는 폰 아카이브를 열면 채워져요";return}
+    if(q&&(S.brand||$("fBrand").value)){try{await toOfficial(q,null,{ko:S.brand||$("fBrand").value,en:(S.ens||[])[0]||"",ens:S.ens||[],name:q})}catch(e){}
       const after=$("fetchStatus").textContent;if(/^공식몰\(/.test(after))st.textContent="주문 내역에서 "+og.join(" · ")+" 읽었어요 · "+after+" · 주문 캡처도 같이 보관해요"}
     return}
   const got=[];
@@ -1478,11 +1481,13 @@ async function fromShot(dataUrl){
   const head=got.length?"캡처에서 "+got.join(" · ")+" 읽었어요":"캡처에서 상품 이름을 못 찾았어요 · 직접 적어 주세요";
   if(S.brand&&S.name){const kno=(typeof BR!=="undefined")?BR.brands.find(x=>[x.name,...(x.aka||[])].some(n=>n&&brKey(n)===brKey(S.brand))):null;
     const en=/^[A-Za-z0-9 .&'’\-_]+$/.test(S.brand)?S.brand:(kno?[kno.name,...(kno.aka||[])].find(n=>/^[A-Za-z0-9 .&'’\-_]+$/.test(n||""))||"":"");
-    try{await toOfficial(S.title,null,{ko:S.brand,en:en||(S.ens||[])[0]||"",ens:S.ens||[],name:S.name})}catch(e){}}
+    if(window.ARCHIVE_WEB)window.__findOff={ko:S.brand,en:en||(S.ens||[])[0]||"",ens:S.ens||[],name:S.name};
+    else try{await toOfficial(S.title,null,{ko:S.brand,en:en||(S.ens||[])[0]||"",ens:S.ens||[],name:S.name})}catch(e){}}
   /* 캡처한 앱에서 다시 찾을 수 있게 그 앱의 검색 링크를 판매처에 남겨요 (링크만 만들고 앱이 접속하지는 않아요) */
   shotQ=[S.brand,S.name].filter(Boolean).join(" ").trim();shotPrice=S.price;setShotSrc(SRC);
   window.__shotImg=shot;if(!recCands.length&&!$("photo").classList.contains("has")){recCands=[shot];recSel=[0];applyPick();renderPicker();window.__shotPhoto=recPhotoUrl}
   const after=st.textContent;const okOff=/^공식몰\(/.test(after);
+  if(window.ARCHIVE_WEB&&window.__findOff){st.textContent=head+" · 캡처 사진을 넣었어요 · 공식몰 사진 · 사이즈표 · 재고는 폰 아카이브를 열면 채워져요";srcPicker();return}
   st.textContent=head+(okOff?" · "+after:S.brand&&S.name?" · 공식몰에서는 못 가져와서 캡처 사진을 넣었어요"+(after&&!/찾는 중|확인 중/.test(after)?" ("+after.replace(/^(무신사는 )?링크와 이름만 넣었어요 · /,"").replace(/ · 사진은 캡처해서 추가해 주세요/,"").replace(/ · 링크와 이름만 저장했어요/,"")+")":""):" · 캡처 사진을 넣었어요");
   srcPicker();
   if(!okOff&&shot&&NTP&&NTP.lens){const b=document.createElement("button");b.type="button";b.className="altgo";b.id="lensShotBtn";b.style.marginTop="8px";b.textContent="🔍 Google 렌즈로 공식몰 찾기";
@@ -1750,7 +1755,15 @@ async function toOfficial(raw,nm,preset){const st=$("fetchStatus");const b=prese
   if(!_conf)offEvAdd(o,"이 상품도 있어요: "+clean(best.name||"").slice(0,30));
   $("fLink").value=best.url;await realFetch();
   const cur=$("fetchStatus").textContent;$("fetchStatus").textContent=`${OFFW}(${new URL(o).hostname.replace(/^www\./,"")})에서 가져왔어요${_conf?"":" · 브랜드 관리에서 맞는지 확인해 주세요"} · `+cur.replace(/^✓\s*/,"")}
-window.archiveOfficial={splitBrand,guessOfficial,toOfficial,searchShop,simName};
+/* 화면 없이 공식몰에서 같은 상품 찾기 (PC에서 캡처로 담은 옷을 폰이 채울 때) — {url,conf} 또는 null · 묻는 창 없음 */
+async function findOfficialUrl(b){if(!b.ko&&!b.en)return null;let o=officialFromBR(b);if(!o)o=await guessOfficial(b);
+  for(const en of (b.ens||[])){if(o)break;if(!en||brKey(en)===brKey(b.en||""))continue;o=officialFromBR({en})||await guessOfficial({en,ko:b.ko},true)}
+  if(!o||noFetch(o))return null;const conf=officialFromBR(b,true)===o;let t=shopStore().terms[o];if(!t){try{t=await checkTerms(o)}catch(e){}}if(t&&t.result==="ban")return null;
+  const base=String(b.name||"").replace(/\[.*?\]|\(.*?\)/g," ").replace(/\s+/g," ").trim();const tk=toks(base).filter(w=>!toks(b.ko||"").includes(w));
+  const qs=[...new Set([shortQuery(b.name,b.ko)||normN(b.name),base,tk.slice(0,2).join(" "),tk.join("")].filter(x=>x&&x.length>=2))];let best=null;
+  for(const q of qs){let list=[];try{list=await searchShop(o,q)}catch(e){}for(const c of list){const sc=Math.max(simName(b.name,c.name),simName(q,c.name));if(sc>=0.45&&(!best||sc>best.score))best={...c,score:sc}}if(best)break}
+  return best?{url:best.url,conf,home:o}:null}
+window.archiveOfficial={splitBrand,guessOfficial,toOfficial,searchShop,simName,findOfficialUrl};
 
 /* 자동으로 못 찾으면: 공식몰 안에서 검색한 화면(구글 site: 검색)을 열고, 사용자가 상품을 골라 공유 → 아카이브 */
 function offPickUrl(o,name,brand){let host=o;try{host=new URL(o).hostname.replace(/^www\./,"")}catch(e){}const q=(shortQuery(name||"",brand||"")||String(name||"")).trim();
@@ -1867,6 +1880,18 @@ if(window.ARCHIVE_WEB){document.addEventListener("click",e=>{if(!e.target.closes
   setTimeout(async()=>{const it=ITEMS.find(x=>(x.sellers||[]).some(s=>s.url===u));if(!it)return;it.fillPending=true;it.upd=Date.now();await persistAll();if(G.on)try{await syncNow(false)}catch(e){}},500)},true)}
 /* 폰: PC 홈페이지에서 링크로 담은 옷을 채워요 (사진 · 이름 · 가격 · 재고 · 사이즈표) */
 let fillBusy=false;
+/* PC에서 캡처로 담은 옷: 폰이 공식몰을 찾아 판매처로 붙이고 빈 칸 · 사진을 채워요 (옷마다 한 번만 시도) */
+async function fillFindOfficial(){if(!NATIVE)return 0;let n=0;
+  for(const it of ITEMS.filter(x=>x.findOff).slice(0,5)){const f=it.findOff;delete it.findOff;it.upd=Date.now();
+    let r=null;try{r=await findOfficialUrl({ko:f.ko||it.brand||"",en:f.en||"",ens:f.ens||[],name:f.name||it.name})}catch(e){}
+    if(!r){it.offMiss=true;devLog({k:"warn",host:"PC 캡처",msg:"공식몰 못 찾음 · "+String(it.name||"").slice(0,30)});continue}
+    let host="";try{host=new URL(r.home).hostname.replace(/^www\./,"")}catch(e){}
+    it.sellers=it.sellers||[];if(!it.sellers.some(x=>x.url===r.url))it.sellers.unshift({shop:host,url:r.url,auto:!r.conf});
+    const shot=it.photoIsShot?it.photo:null;if(shot){it.photo="";delete it.photoIsShot}
+    try{await refreshItem(it,true)}catch(e){}
+    if(shot){if(!it.photo)it.photo=shot;else{it.photos=it.photos||[];if(!it.photos.includes(shot))it.photos.push(shot)}}
+    n++}
+  if(n){await persistAll();if(typeof renderPins==="function")renderPins();toast(`PC에서 캡처로 담은 옷 ${n}개를 공식몰에서 채웠어요`);if(G.on)try{await syncNow(false)}catch(e){}}return n}
 async function fillPendingItems(){if(!NATIVE||fillBusy)return;const list=ITEMS.filter(x=>x.fillPending);if(!list.length)return;fillBusy=true;let n=0;
   try{for(const it of list){const s=(it.sellers||[]).find(x=>/^https?:/.test(x.url||"")&&!noFetch(x.url));if(!s){it.fillPending=false;continue}
     try{const P=await readProduct(s.url);
@@ -1876,7 +1901,7 @@ async function fillPendingItems(){if(!NATIVE||fillBusy)return;const list=ITEMS.f
   finally{fillBusy=false}
   if(n){await persistAll();if(typeof renderPins==="function")renderPins();toast(`PC에서 담은 옷 ${n}개를 채웠어요`);if(G.on)try{await syncNow(false)}catch(e){}}}
 window.archiveFillPending=fillPendingItems;
-if(NATIVE){setTimeout(fillPendingItems,9000);setInterval(fillPendingItems,120000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)setTimeout(fillPendingItems,3000)})}
+if(NATIVE){setTimeout(()=>fillFindOfficial().catch(()=>{}),12000);setInterval(()=>fillFindOfficial().catch(()=>{}),120000);setTimeout(fillPendingItems,9000);setInterval(fillPendingItems,120000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)setTimeout(fillPendingItems,3000)})}
 if(window.archiveDesktop||window.ARCHIVE_WEB)document.documentElement.classList.add("pcmode");
 /* PC(설치 · 홈페이지): 복사 · 붙여넣기한 링크나 캡처를 '담기' 누르면 뒤에서 채우고 저장까지 (한 번에 하나씩) */
 let quickQ=Promise.resolve();

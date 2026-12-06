@@ -373,6 +373,18 @@ def run():
         check("가방처럼 사이즈 없는 상품: 상품 이름 재고 → 전체 재고", sl, ["in", None, "out"])
         pg.close()
 
+        # ---- PC에서 캡처로 담은 옷: 저장 때 '폰이 공식몰 찾기' 표시 ----
+        pg = b.new_page()
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.add_init_script("window.ARCHIVE_WEB=true;")
+        pg.goto(INDEX); pg.wait_for_timeout(1000)
+        fo = pg.evaluate("""async()=>{const o=document.getElementById('ob');if(o)o.hidden=true;openRec();setKind('wish');$('fName').value='캡처 셔츠';document.querySelector('#cats button').click();
+          const px='data:image/png;base64,SHOT';recCands=[px];recSel=[0];applyPick();window.__shotPhoto=recPhotoUrl;window.__findOff={ko:'브랜드',en:'',ens:[],name:'캡처 셔츠'};
+          $('recSave').click();await new Promise(r=>setTimeout(r,300));const it=ITEMS.find(x=>x.name==='캡처 셔츠');renderPins();
+          return [!!it.findOff,!!it.photoIsShot,!!document.querySelector('.pin[data-id="'+it.id+'"] .pendchip')]}""")
+        check("PC 캡처 저장: 폰이 공식몰 찾을 표시 · 캡처 사진 표시 · 카드 안내", fo, [True, True, True])
+        pg.close()
+
         # ---- 보안: javascript: 같은 주소는 링크로 안 만들어요 ----
         pg = b.new_page()
         pg.on("pageerror", lambda e: errs.append(str(e)))
