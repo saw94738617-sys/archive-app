@@ -33,6 +33,7 @@ def tea_block(sz, a, b, c):
 PD_NONE = '<p>검색결과가 없습니다</p><ul><li><a href="/product/mto-레귤러-카라-드레스-셔츠-블루/91/category/67/display/1/"><span class="name">MTO) 레귤러 카라 드레스 셔츠 (블루)</span></a></li></ul>'
 PD_KUBAN = '<ul>' + ''.join(f'<li><a href="/product/x/{n}/category/65/display/1/"><span class="name">{t}</span></a></li>' for n, t in [(292, "쿠반 오픈카라 린넨 셔츠 (그레이)"), (291, "쿠반 오픈카라 린넨 셔츠 (네이비)"), (246, "[Restock] 쿠반 옥스포드 오버 셔츠 (그레이 S.P)")]) + '</ul>'
 PAGES = {
+    "https://iw.test/shop_all/?idx=113": '<html><head><title>Test Field T47 Cargo Pants (Denim) : FAKE FIELD</title><meta property="og:title" content="Test Field T47 Cargo Pants (Denim) : FAKE FIELD"><meta property="og:image" content="https://iw.test/a.jpg"></head><body><script>var imweb=1</script><h1>Test Field T47 Cargo Pants (Denim)</h1><div class="pay_detail"><span class="real_price">326,000 KRW</span></div><button>장바구니</button>' + "x" * 300 + '</body></html>',
     "https://os.test/products/777-plain-toe": '<html><head><title>#Burgundy (TS-1000) – Sample Bootmaker Online Shop</title><meta property="og:title" content="#Burgundy (TS-1000)"><meta property="og:site_name" content="Sample Bootmaker Online Shop"><meta property="og:price:amount" content="866"><script src="https://cdn.shopify.com/s/x.js"></script><script>Shopify.currency = {"active":"JPY","rate":"1.0"};</script></head><body>' + "x" * 300 + '</body></html>',
     "https://os.test/products/777-plain-toe.js": json.dumps({"title": "777 plain toe Leather #Burgundy (TS-1000)", "vendor": "Sample Bootmaker Online Shop", "price": 10450000, "images": [], "variants": [{"title": "Burgundy / US6.5 (24.5)", "option1": "Burgundy", "option2": "US6.5 (24.5)", "price": 10450000, "available": True}, {"title": "Burgundy / US7.0 (25.0)", "option1": "Burgundy", "option2": "US7.0 (25.0)", "price": 10450000, "available": False}]}),
     "https://t.test/bag": '<html><head><script type="application/ld+json">{"@type":"Product","name":"T01 SLING BAG","offers":[{"@type":"Offer","name":"T01 SAMPLE DAILY GEAR SLING BAG - PALE GREEN","price":"89000","priceCurrency":"KRW","availability":"https://schema.org/InStock"},{"@type":"Offer","name":"T01 SAMPLE DAILY GEAR SLING BAG - BLACK","price":"89000","priceCurrency":"KRW","availability":"https://schema.org/OutOfStock"}]}</script></head><body>' + "x" * 300 + '</body></html>',
@@ -84,6 +85,7 @@ def run():
         pg.goto(INDEX); pg.wait_for_timeout(1200)
         rd = lambda u, expr: pg.evaluate("([u,e])=>window.archiveReadProduct(u).then(P=>(new Function('P','return '+e))(P))", [u, expr])
 
+        check("아임웹: '326,000 KRW' 가격", rd("https://iw.test/shop_all/?idx=113", "[P.price,P.currency]"), [326000, "KRW"])
         print("사이즈표")
         check("사이즈마다 따로 있는 표 합치기", rd("https://t.test/persize", "P.chart"),
               {"cols": ["5", "6"], "rows": [["가슴 단면", "59", "61"], ["총장", "71", "73"], [LONG, "87", "89"]]})
