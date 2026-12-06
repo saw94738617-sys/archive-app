@@ -277,6 +277,13 @@ def run():
         check("PC 홈페이지: 링크 붙여넣기 → 위시 1순위로 저장 · 폰이 채울 표시", web, [True, "링크로 담음 · shop.example.com", "wish", "1", True])
         pg.close()
 
+        # ---- 큰 플랫폼 안의 스토어: 큰 플랫폼이라 안 읽고, 주소의 스토어 이름을 브랜드 힌트로 ----
+        pg = b.new_page()
+        pg.goto(INDEX); pg.wait_for_timeout(800)
+        kk = pg.evaluate("""()=>[window.archiveNoFetch('https://store.bigshop.test/some-store/products/1'),openRec()||1]""")
+        check("큰 플랫폼 안의 스토어는 직접 안 읽음", kk[0], True)
+        pg.close()
+
         # ---- 보안: javascript: 같은 주소는 링크로 안 만들어요 ----
         pg = b.new_page()
         pg.on("pageerror", lambda e: errs.append(str(e)))
