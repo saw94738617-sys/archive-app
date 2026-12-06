@@ -186,7 +186,7 @@ jobs:
 
       - name: 릴리스에 APK 올리기
         if: env.DEPLOY == 'true'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2 (고정: 남이 태그를 바꿔도 그대로)
         with:
           tag_name: v${{ steps.ver.outputs.name }}
           name: 아카이브 ${{ steps.ver.outputs.name }}
@@ -199,7 +199,7 @@ jobs:
         if: env.DEPLOY == 'true'
         id: gauth
         continue-on-error: true
-        uses: google-github-actions/auth@v2
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2 (고정)
         with:
           workload_identity_provider: projects/628094550104/locations/global/workloadIdentityPools/github/providers/archive-repo
           service_account: firebase-adminsdk-fbsvc@archive-app-515405.iam.gserviceaccount.com
@@ -266,7 +266,7 @@ jobs:
           retention-days: 3
       - name: 릴리스에 PC 설치 파일 올리기
         if: env.DEPLOY == 'true'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2 (고정: 남이 태그를 바꿔도 그대로)
         with:
           tag_name: v0.1.${{ github.run_number }}
           files: desktop/dist/Archive-Setup-*.exe

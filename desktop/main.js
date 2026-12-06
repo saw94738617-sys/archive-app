@@ -124,6 +124,7 @@ ipcMain.on("quick-done", (_e, r) => {
 
 /* ---------- 쇼핑몰 읽기 (폰의 CapacitorHttp 대신) ---------- */
 ipcMain.handle("http", async (_e, o) => {
+  if (!/^https?:\/\//i.test(String(o && o.url || ""))) throw new Error("http · https 주소만 열 수 있어요");
   const ctrl = new AbortController(); const tm = setTimeout(() => ctrl.abort(), Math.max(8000, (o.readTimeout || 20000)));
   try {
     const init = { method: o.method || "GET", headers: o.headers || {}, signal: ctrl.signal, redirect: "follow" };

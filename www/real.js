@@ -519,7 +519,7 @@ if(window.ARCHIVE_DEV){
     return `<p class="sub" style="margin:10px 0 6px">고칠 문제 ${nOpen}개 · 고친 문제 ${all.length-nOpen}개${ibBox.updated?" · 마지막 보냄 "+ago(Date.parse(ibBox.updated)):""}</p>`+
       (L.length?L.map(x=>`<div class="ibi${x.status==="fixed"?" ibfix":""}"><div class="ibh"><span class="ibk">${x.status==="fixed"?"✓ 고침":escH(kindL[x.kind]||x.kind||"문제")}</span><b>${escH(x.host||"?")}</b>${x.count>1?`<span class="ibn">×${x.count}</span>`:""}${x.reopened?'<span class="ibn">다시 생김</span>':""}</div>
         <div class="ibm">${escH(x.msg||"")}</div>
-        ${x.url?`<a class="ibu" href="${escH(x.url)}" target="_blank" rel="noopener">${escH(x.url.replace(/^https?:\/\//,"").slice(0,60))}</a>`:""}
+        ${x.url?`<a class="ibu" href="${escH(/^https?:\/\//i.test(x.url)?x.url:"#")}" target="_blank" rel="noopener">${escH(x.url.replace(/^https?:\/\//,"").slice(0,60))}</a>`:""}
         <div class="ibt">${x.last?ago(x.last):""}${x.ver?" · v"+escH(x.ver):""}${x.status==="fixed"&&x.why?" · 고친 내용: "+escH(x.why):""}</div></div>`).join(""):'<p class="sub" style="margin:6px 0 0">없어요 👍</p>')};
   const ibLoad=async()=>{ibErr="";$("ibOut").innerHTML='<p class="sub" style="margin:10px 0 0">읽는 중…</p>';
     try{ibBox=await loadIssueBox();if(!ibBox)ibErr="아직 문제함이 없어요 · 문제 보내기를 먼저 눌러 주세요"}catch(e){ibErr="문제함을 못 읽었어요 · 구글 동기화가 켜져 있는지 확인해 주세요"}renderDev()};
