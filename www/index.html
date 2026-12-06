@@ -1234,7 +1234,8 @@ const CATS=[
  {id:"acc",name:"ACC",k:"ACCESSORIES",subs:[["bag","가방"],["hat","모자"],["belt","벨트·지갑"],["etc","기타"]]}
 ];
 const chev='<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l4 4 4-4"/></svg>';
-function buildTree(){const K=[["arc","아카이브","ARCHIVE"],["wish","위시리스트","WISHLIST"]];$("catTree").innerHTML=K.map(([kd,kn,kk])=>`<div class="ki" data-kind="${kd}"><div class="krow"><button class="mi kmi" type="button" data-kind="${kd}" data-c="all" data-k="${kk}">${kn} <span>0</span></button><button class="tog" type="button" aria-expanded="true" aria-label="${kn} 펼치기">${chev}</button></div><div class="kbody">${CATS.map(c=>`<div class="ci" data-key="${kd}:${c.id}"><div class="crow"><button class="mi" type="button" data-kind="${kd}" data-c="${c.id}" data-k="${c.k}">${c.name} <span>0</span></button><button class="tog" type="button" aria-expanded="false" aria-label="${c.name} 세부 카테고리 펼치기">${chev}</button></div><div class="subs" hidden>${c.subs.map(([sid,sn])=>`<button class="mi sub" type="button" data-kind="${kd}" data-c="${c.id}" data-s="${sid}" data-k="${c.k}">${sn} <span>0</span></button>`).join("")}</div></div>`).join("")}</div></div>`).join("")}
+const escC=v=>String(v).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function buildTree(){const K=[["arc","아카이브","ARCHIVE"],["wish","위시리스트","WISHLIST"]];$("catTree").innerHTML=K.map(([kd,kn,kk])=>`<div class="ki" data-kind="${kd}"><div class="krow"><button class="mi kmi" type="button" data-kind="${kd}" data-c="all" data-k="${kk}">${kn} <span>0</span></button><button class="tog" type="button" aria-expanded="true" aria-label="${kn} 펼치기">${chev}</button></div><div class="kbody">${CATS.map(c=>`<div class="ci" data-key="${kd}:${c.id}"><div class="crow"><button class="mi" type="button" data-kind="${kd}" data-c="${c.id}" data-k="${c.k}">${escC(c.name)} <span>0</span></button><button class="tog" type="button" aria-expanded="false" aria-label="${escC(c.name)} 세부 카테고리 펼치기">${chev}</button></div><div class="subs" hidden>${c.subs.map(([sid,sn])=>`<button class="mi sub" type="button" data-kind="${kd}" data-c="${c.id}" data-s="${sid}" data-k="${c.k}">${sn} <span>0</span></button>`).join("")}</div></div>`).join("")}</div></div>`).join("")}
 buildTree();
 function pinMatch(p,c,s,kind){
   if(p.dataset.c==="add")return true;
@@ -1277,6 +1278,8 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape"&&sets.classList.cont
 </script>
 <script>
 const rec=$("rec");let recKind="arc",recCat="",recPhotoUrl="";
+/* 링크는 http · https만 (javascript: 같은 주소가 기록에 섞여도 눌러서 실행되지 않게) */
+function safeHref(u){u=String(u||"").trim();return /^https?:\/\//i.test(u)?u:"#"}
 function toast(t){const el=$("toast");el.textContent=t;el.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>el.hidden=true,2400)}
 function today(){const d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,10)}
 let editingId=null,recPhotoCleared=false;
@@ -1303,7 +1306,7 @@ $("addBtn").onclick=openRec;
 document.querySelector('.pin.add').onclick=openRec;
 $("recClose").onclick=closeRec;
 $("kind").onclick=e=>{const b=e.target.closest("button");if(b)setKind(b.dataset.k)};
-function buildChips(){$("cats").innerHTML=CATS.map(c=>`<button type="button" data-c="${c.id}" aria-pressed="false">${c.name}</button>`).join("");}
+function buildChips(){$("cats").innerHTML=CATS.map(c=>`<button type="button" data-c="${c.id}" aria-pressed="false">${escC(c.name)}</button>`).join("");}
 buildChips();
 let recSub="";
 $("cats").onclick=e=>{const b=e.target.closest("button");if(!b)return;recCat=b.dataset.c;recSub="";
@@ -1347,7 +1350,7 @@ function renderSellers(){
   const box=$("sellersBox");box.hidden=!recSellers.length;
   const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
   $("sellerNote").textContent=recKind==="arc"?"⭐ 산 곳 표시":"앱에서 가격 · 품절을 확인해요";
-  $("sellers").innerHTML=recSellers.map((s,i)=>`<div class="srow">${recKind==="arc"?`<button class="star" type="button" data-i="${i}" aria-pressed="${s.star}" aria-label="여기서 샀어요">★</button>`:`<span></span>`}<div class="sn"><b>${esc(s.shop)}${s.low?'<span class="low">최저가</span>':""}</b><small>${esc(s.url.replace(/^https?:\/\//,""))}</small>${/\(검색\)$/.test(s.shop||"")?`<button type="button" class="linkfix" data-linkfix="${i}">🔗 ${esc(s.shop.replace(/\s*\(검색\)$/,""))} 상품 링크 붙이기</button>`:""}</div><span class="sp">${esc(s.price||"")}</span><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(s.shop)} 열기">↗</a><button class="rm" type="button" data-rm="${i}" aria-label="삭제">✕</button></div>`).join("");
+  $("sellers").innerHTML=recSellers.map((s,i)=>`<div class="srow">${recKind==="arc"?`<button class="star" type="button" data-i="${i}" aria-pressed="${s.star}" aria-label="여기서 샀어요">★</button>`:`<span></span>`}<div class="sn"><b>${esc(s.shop)}${s.low?'<span class="low">최저가</span>':""}</b><small>${esc(s.url.replace(/^https?:\/\//,""))}</small>${/\(검색\)$/.test(s.shop||"")?`<button type="button" class="linkfix" data-linkfix="${i}">🔗 ${esc(s.shop.replace(/\s*\(검색\)$/,""))} 상품 링크 붙이기</button>`:""}</div><span class="sp">${esc(s.price||"")}</span><a href="${esc(safeHref(s.url))}" target="_blank" rel="noopener noreferrer" aria-label="${esc(s.shop)} 열기">↗</a><button class="rm" type="button" data-rm="${i}" aria-label="삭제">✕</button></div>`).join("");
   {const can=!window.ARCHIVE_WEB&&window.ARCHIVE_NATIVE&&recSellers.some(x=>x.url&&!(window.archiveNoFetch&&window.archiveNoFetch(x.url))&&!/\(검색\)$/.test(x.shop||""));if(can)$("sellers").insertAdjacentHTML("beforeend",'<button type="button" class="repick" id="repickBtn">🖼 판매처 사진에서 다시 고르기</button>')}
 }
 function addSeller(url){
@@ -1612,7 +1615,7 @@ function openDetail(id){
   const colorRow=it.color?`<div><dt>색상</dt><dd><button class="hexb" type="button" data-hex="${it.color}"><i style="background:${it.color}"></i>${it.color}</button></dd></div>`:"";
   const stLabel={in:"재고 있음",out:"품절",unk:"확인 필요"};
   const sell=(it.sellers||[]).length?`<div class="dsec"><div class="st-h"><h3>판매처 · 재고</h3><button class="st-ref" type="button" id="stRefresh">↻ 지금 확인</button></div><div class="dlist dsell">${it.sellers.slice().sort((a,b)=>(window.archiveIsOfficial&&window.archiveIsOfficial(it,b)?1:0)-(window.archiveIsOfficial&&window.archiveIsOfficial(it,a)?1:0)).map(s=>`<div class="srow2">
-      <a href="${escH(s.url)}" target="_blank" rel="noopener noreferrer"><span>${s.star?"★ ":""}${escH(s.shop)}${window.archiveIsOfficial&&window.archiveIsOfficial(it,s)?' <i class="offb">공식몰</i>':""}</span><em>${escH(s.price||"")} ↗</em></a>
+      <a href="${escH(safeHref(s.url))}" target="_blank" rel="noopener noreferrer"><span>${s.star?"★ ":""}${escH(s.shop)}${window.archiveIsOfficial&&window.archiveIsOfficial(it,s)?' <i class="offb">공식몰</i>':""}</span><em>${escH(s.price||"")} ↗</em></a>
       ${s.stock?`<div class="stk">${Object.entries(s.stock).map(([sz,v])=>`<span class="sz ${v}${myNames.includes(sz)?" mine":""}" data-col="${escH(sz)}" title="${stLabel[v]}">${escH(sz)}<i>${v==="in"?"✓":v==="out"?"품절":"?"}</i></span>`).join("")}</div>
       <p class="stw">${s.warn?escH(s.warn)+" · ":""}${escH(s.checked||"")} 확인</p>`:""}${s.mto?`<p class="stw"><em class="mto-b">주문 제작</em> 재고 대신 주문 가능 여부로 봐요${s.closed?" · <b>지금 주문 마감</b>":""} <button type="button" class="mto-x" data-mto="${escH(s.url)}">해제</button></p>`:(!s.stock||!Object.keys(s.stock).length)?`<p class="stw"><button type="button" class="mto-x" data-mto="${escH(s.url)}">주문 제작으로 표시</button></p>`:""}</div>`).join("")}</div>${myNames.length&&(it.sellers||[]).some(s=>s.stock)?`<p class="mylegend"><b class="myk">□</b> 내 사이즈 (${escH(myNames.join(", "))})</p>`:""}</div>`:"";
   $("dtBody").innerHTML=`${(typeof galleryHTML==="function"&&galleryHTML(it))||`<div class="dphoto">${it.photo&&!String(it.photo).startsWith("idb:")?`<img src="${escH(it.photo)}" alt="${escH(it.name)}">`:`<div class="none">${escH((it.brand||it.name).slice(0,12))}</div>`}</div>`}
@@ -1827,7 +1830,7 @@ function renderBR(){
   $("brBody").innerHTML=`<div class="brtabs"><button type="button" data-t="brand" aria-pressed="${BR.tab==="brand"}">브랜드<span>${BR.brands.length}</span></button><button type="button" data-t="shop" aria-pressed="${BR.tab==="shop"}">편집샵<span>${BR.shops.length}</span></button></div>`
    +list.map(x=>{const mine=BR.tab==="brand"?itemsOfBrand(x):itemsOfShop(x);const rel=BR.tab==="brand"?x.shops:x.brands;
     return `<div class="brcard" data-id="${x.id}"><div class="bh"><div><b>${escH(x.name)}</b>${x.sub?`<small>${escH(x.sub)}</small>`:""}</div><button class="bdel" type="button" data-del aria-label="${escH(x.name)} 지우기">✕</button></div>
-      <div class="brlinks">${x.links.length?x.links.map((l,li)=>`<div class="brl"><a href="${escH(l.url)}" target="_blank" rel="noopener noreferrer"><span>${escH(l.label)} ↗</span><em>${escH(l.url.replace(/^https?:\/\/(www\.)?/,"").replace(/\/$/,""))}</em></a><button type="button" class="brl-del" data-brldel="${li}" aria-label="이 링크 빼기">✕</button></div>`).join(""):'<div class="nolink">아직 링크가 없어요</div>'}</div>
+      <div class="brlinks">${x.links.length?x.links.map((l,li)=>`<div class="brl"><a href="${escH(safeHref(l.url))}" target="_blank" rel="noopener noreferrer"><span>${escH(l.label)} ↗</span><em>${escH(l.url.replace(/^https?:\/\/(www\.)?/,"").replace(/\/$/,""))}</em></a><button type="button" class="brl-del" data-brldel="${li}" aria-label="이 링크 빼기">✕</button></div>`).join(""):'<div class="nolink">아직 링크가 없어요</div>'}</div>
       <div class="braddl"><input type="url" inputmode="url" placeholder="링크 추가 (https://)" data-newlink aria-label="링크 추가"><button type="button" data-addlink>추가</button></div>
       ${rel.length?`<div class="brtags">${rel.map(r=>`<span>${BR.tab==="brand"?"파는 곳 · ":"취급 · "}${escH(r)}</span>`).join("")}</div>`:""}
       <button class="brmine" type="button" data-mine ${mine.length?"":"disabled"}>${mine.length?`내 옷 ${mine.length}개 보기`:"아직 기록한 옷이 없어요"}</button></div>`}).join("")

@@ -277,6 +277,16 @@ def run():
         check("PC 홈페이지: 링크 붙여넣기 → 위시 1순위로 저장 · 폰이 채울 표시", web, [True, "링크로 담음 · shop.example.com", "wish", "1", True])
         pg.close()
 
+        # ---- 보안: javascript: 같은 주소는 링크로 안 만들어요 ----
+        pg = b.new_page()
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.goto(INDEX); pg.wait_for_timeout(1000)
+        sh = pg.evaluate("""()=>{const o=document.getElementById('ob');if(o)o.hidden=true;
+          ITEMS.push({id:'sx1',kind:'wish',c:'top',name:'x',sellers:[{shop:'a',url:'javascript:alert(1)'},{shop:'b',url:'https://ok.test/p'}]});openDetail('sx1');
+          return [...document.querySelectorAll('#dtBody .srow2 a')].map(a=>a.getAttribute('href'))}""")
+        check("보안: javascript: 링크는 # 으로 · https는 그대로", sorted(sh), sorted(["#", "https://ok.test/p"]))
+        pg.close()
+
         # ---- 개발자 설정: 문제함 보기 (드라이브 읽기는 가짜로) ----
         pg = b.new_page()
         pg.on("pageerror", lambda e: errs.append(str(e)))
