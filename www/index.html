@@ -333,6 +333,9 @@ html.pcmode .app .masonry.ranked[data-cols="4"]{grid-template-columns:repeat(aut
 .dgal .dtrack{display:flex;width:100%;height:100%;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
 .dgal .dtrack::-webkit-scrollbar{display:none}
 .dgal .dtrack img{flex:0 0 100%;width:100%;height:100%;object-fit:cover;scroll-snap-align:center}
+.rcpt{display:block;max-height:420px;overflow:auto;border-radius:12px;border:1px solid var(--line,#2b3242)}.rcpt img{display:block;width:100%}
+.dnav{position:absolute;top:50%;transform:translateY(-50%);width:38px;height:38px;border-radius:999px;border:0;background:rgba(15,22,38,.55);color:#fff;font-size:24px;line-height:1;display:none;align-items:center;justify-content:center;cursor:pointer;padding:0 0 3px}.dprev{left:10px}.dnext{right:10px}.dnav:hover{background:rgba(15,22,38,.8)}
+html.pcmode .dnav{display:flex}@media (hover:hover) and (pointer:fine){.dgal:hover .dnav{display:flex}}
 .dcount{position:absolute;right:12px;bottom:12px;background:rgba(15,22,38,.65);color:#fff;font-family:var(--mono);font-size:11.5px;padding:4px 9px;border-radius:999px}
 .ob{position:absolute;inset:0;z-index:95;background:var(--cream);color:var(--indigo);display:flex;flex-direction:column;transition:opacity .35s,transform .35s}
 .ob[hidden]{display:none}.ob.bye{opacity:0;transform:translateY(12px)}
@@ -1283,7 +1286,7 @@ function safeHref(u){u=String(u||"").trim();return /^https?:\/\//i.test(u)?u:"#"
 function toast(t){const el=$("toast");el.textContent=t;el.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>el.hidden=true,2400)}
 function today(){const d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,10)}
 let editingId=null,recPhotoCleared=false;
-function openRec(){editingId=null;recPhotoCleared=false;window.__pickOrig=null;
+function openRec(){editingId=null;recPhotoCleared=false;window.__pickOrig=null;window.__receipt=null;
   $("recForm").reset();recCat="";recPhotoUrl="";catTried="";$("recErr").textContent="";
   document.querySelectorAll("#cats button").forEach(b=>b.setAttribute("aria-pressed","false"));$("subcats").hidden=true;$("subcats").innerHTML="";recSub="";
   const p=$("photo");p.classList.remove("has");p.querySelectorAll("img,.chg").forEach(x=>x.remove());if(typeof renderXPhotos==="function"){recExtra=[];recCands=[];recSel=[];renderXPhotos();renderPicker()}
@@ -1400,6 +1403,9 @@ $("recSave").onclick=()=>{
     priority:recKind==="wish"?+((document.querySelector("#fPrio [aria-pressed=true]")||{dataset:{p:3}}).dataset.p):"",
     color:/^#[0-9a-f]{6}$/i.test($("fHex").value.trim())?$("fHex").value.trim().toLowerCase():"",memo:$("fMemo").value.trim(),
     photo:recPhotoUrl||(old&&!recPhotoCleared?old.photo:""),photos:recExtra.slice(),chart:recChart&&recChart.rows.some(r=>r.slice(1).some(Boolean))?JSON.parse(JSON.stringify(recChart)):null,chartImg:recChartImg||"",chartNote:old&&old.chartNote||"",mySize:old&&old.mySize||"",care:old&&old.care||[],alert:old&&old.alert||null,ar:old?old.ar:"4/5",sellers:recSellers.map(x=>({...x}))};
+  /* 이 화면에 없는 칸(주문 캡처 · 원래 사진 보기 · 칸별 시각 등)은 수정해도 그대로 */
+  if(old)for(const k in old)if(!(k in it))it[k]=old[k];
+  if(window.__receipt){it.receipt=window.__receipt;window.__receipt=null}
   if(wasEdit)ITEMS[ITEMS.findIndex(x=>x.id===editingId)]=it;else ITEMS.unshift(it);
   renderPins();updateCounts();
   closeRec();
@@ -1618,11 +1624,12 @@ function openDetail(id){
       <a href="${escH(safeHref(s.url))}" target="_blank" rel="noopener noreferrer"><span>${s.star?"★ ":""}${escH(s.shop)}${window.archiveIsOfficial&&window.archiveIsOfficial(it,s)?' <i class="offb">공식몰</i>':""}</span><em>${escH(s.price||"")} ↗</em></a>
       ${s.stock?`<div class="stk">${Object.entries(s.stock).map(([sz,v])=>`<span class="sz ${v}${myNames.includes(sz)?" mine":""}" data-col="${escH(sz)}" title="${stLabel[v]}">${escH(sz)}<i>${v==="in"?"✓":v==="out"?"품절":"?"}</i></span>`).join("")}</div>
       <p class="stw">${s.warn?escH(s.warn)+" · ":""}${escH(s.checked||"")} 확인</p>`:""}${s.mto?`<p class="stw"><em class="mto-b">주문 제작</em> 재고 대신 주문 가능 여부로 봐요${s.closed?" · <b>지금 주문 마감</b>":""} <button type="button" class="mto-x" data-mto="${escH(s.url)}">해제</button></p>`:(!s.stock||!Object.keys(s.stock).length)?`<p class="stw"><button type="button" class="mto-x" data-mto="${escH(s.url)}">주문 제작으로 표시</button></p>`:""}</div>`).join("")}</div>${myNames.length&&(it.sellers||[]).some(s=>s.stock)?`<p class="mylegend"><b class="myk">□</b> 내 사이즈 (${escH(myNames.join(", "))})</p>`:""}</div>`:"";
+  const rcpt=it.receipt&&!String(it.receipt).startsWith("idb:")?`<div class="dsec"><h3>주문 내역 캡처</h3><a class="rcpt" href="${escH(it.receipt)}" target="_blank" rel="noopener"><img loading="lazy" src="${escH(it.receipt)}" alt="주문 내역 캡처"></a><p class="stw">쇼핑몰 주문 기록이 사라져도 이 캡처가 남아요 · 내 기록에만 저장돼요</p></div>`:"";
   $("dtBody").innerHTML=`${(typeof galleryHTML==="function"&&galleryHTML(it))||`<div class="dphoto">${it.photo&&!String(it.photo).startsWith("idb:")?`<img src="${escH(it.photo)}" alt="${escH(it.name)}">`:`<div class="none">${escH((it.brand||it.name).slice(0,12))}</div>`}</div>`}
     <div class="dhead"><span class="dtag${wish?" wish":""}">${wish?"WISH":"ARCHIVE"}</span><h1>${escH(it.name)}</h1>${it.brand?`<div class="brand">${escH(it.brand)}</div>`:""}
       ${it.price?`<div class="dprice"><button type="button" class="dcur" id="dtCur" aria-label="화폐 바꾸기">${escH(it.price)} <i>⇄</i></button><small>${wish?"예상 가격":"정가"}</small></div>`:""}</div>
     <div class="dsec"><h3>정보</h3><dl class="dlist" style="margin:0">${rows.map(r=>`<div><dt>${r[0]}</dt><dd>${escH(r[1])}</dd></div>`).join("")}${colorRow}</dl></div>
-    ${sell}
+    ${sell}${rcpt}
     ${chartHTML(it)}
     ${typeof alertHTML==="function"?alertHTML(it):""}
     ${typeof careHTML==="function"?careHTML(it):""}
@@ -2280,7 +2287,11 @@ $("rec").addEventListener("change",async e=>{if(e.target.id!=="xAdd")return;cons
 /* 상세: 여러 장이면 넘겨 보기 */
 function cutOn(){try{return localStorage.getItem("archive-cut")!=="off"}catch(e){return true}}
 function galleryHTML(it){const all=[it.photo,...(it.photos||[])].filter(v=>v&&!String(v).startsWith("idb:"));if(all.length<2)return null;
-  return `<div class="dphoto dgal"><div class="dtrack" id="dTrack">${all.map((u,i)=>`<img src="${escH(u)}" alt="${escH(it.name)} ${i+1}">`).join("")}</div><span class="dcount" id="dCount">1 / ${all.length}</span></div>`}
+  return `<div class="dphoto dgal"><div class="dtrack" id="dTrack">${all.map((u,i)=>`<img src="${escH(u)}" alt="${escH(it.name)} ${i+1}">`).join("")}</div><span class="dcount" id="dCount">1 / ${all.length}</span><button type="button" class="dnav dprev" data-gnav="-1" aria-label="이전 사진">‹</button><button type="button" class="dnav dnext" data-gnav="1" aria-label="다음 사진">›</button></div>`}
+/* 사진 넘기기: 좌우 버튼 · 키보드 ← → (PC) */
+function galGo(d){const t=$("dTrack");if(!t)return;const n=t.children.length,i=Math.round(t.scrollLeft/t.clientWidth);const j=(i+d+n)%n;t.scrollTo({left:j*t.clientWidth,behavior:"smooth"})}
+document.addEventListener("click",e=>{const b=e.target.closest("[data-gnav]");if(!b)return;e.preventDefault();e.stopPropagation();galGo(+b.dataset.gnav)},true);
+document.addEventListener("keydown",e=>{if(!$("dTrack")||/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement||{}).tagName||""))return;if(!$("detail").classList.contains("on"))return;if(e.key==="ArrowLeft"){galGo(-1);e.preventDefault()}else if(e.key==="ArrowRight"){galGo(1);e.preventDefault()}});
 document.addEventListener("scroll",e=>{const t=e.target;if(!t||t.id!=="dTrack")return;const i=Math.round(t.scrollLeft/t.clientWidth)+1;const c=$("dCount");if(c)c.textContent=i+" / "+t.children.length},true);
 renderXPhotos();
 </script>

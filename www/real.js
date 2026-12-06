@@ -31,7 +31,7 @@ function hashStr(s){let h1=0xdeadbeef,h2=0x41c6ce57;const step=Math.max(1,Math.f
 const photoKey=new Map();            /* dataURL → 저장 키 */
 const knownPhotos=new Set();         /* DB에 이미 있는 사진 키 */
 const savedJson=new Map();           /* 아이템 id → 마지막 저장 JSON */
-const PF=["photo","chartImg","cut"];
+const PF=["photo","chartImg","cut","receipt"];
 function toRef(u){if(typeof u!=="string"||!u.startsWith("data:"))return u;let k=photoKey.get(u);if(!k){k=hashStr(u);photoKey.set(u,k)}return "idb:"+k}
 function packItem(it){const o=JSON.parse(JSON.stringify(it,(k,v)=>k==="photo"||k==="chartImg"?undefined:k==="photos"?undefined:v));
   PF.forEach(f=>{if(it[f])o[f]=toRef(it[f])});if(Array.isArray(it.photos))o.photos=it.photos.map(toRef);return o}
@@ -1089,7 +1089,7 @@ function idTime(id){const m=/^i([0-9a-z]{6,})$/.exec(id||"");if(!m)return 1;cons
 function prefsStr(){try{return localStorage.getItem("archive-prefs")||"{}"}catch(e){return "{}"}}
 function prefsUpd(){return +(localStorage.getItem("archive-prefs-upd")||0)}
 /* 칸별 고친 시각(it.fu): 폰과 PC가 같은 옷의 다른 칸을 고쳐도 둘 다 살아남게 */
-const FPF=new Map(),FU_SKIP=new Set(["id","upd","fu","brSeen","photo","photos","chartImg","cut","cutOf"]);
+const FPF=new Map(),FU_SKIP=new Set(["id","upd","fu","brSeen","photo","photos","chartImg","cut","cutOf","receipt"]);
 function fieldsOf(it){const o=packItem(it),m={};for(const k of Object.keys(o))if(!FU_SKIP.has(k))m[k]=JSON.stringify(o[k]);return m}
 function stampChanges(){const now=Date.now(),seen=new Set();
   for(const it of ITEMS){seen.add(it.id);const f=fpOf(it),old=FP.get(it.id);
@@ -1385,6 +1385,30 @@ const SRC_APPS=[
   {id:"innisfree",name:"이니스프리",brand:"innisfree",re:/이니스프리|innisfree/i,url:q=>gSite("innisfree.com",q)},
   {id:"daiso",name:"다이소몰",re:/다이소|daiso/i,url:q=>gSite("daisomall.co.kr",q)},
   {id:"cosmos",name:"Cosmos",re:/cosmos\.so|\bcosmos\b/i,url:q=>gSite("cosmos.so",q)}];
+/* ---------- 주문 내역 캡처 → 산 옷 기록 ----------
+   주문일 · 주문번호 · 결제 금액 · 옵션(색 · 사이즈) · 상품 이름만 읽어요
+   이름 · 주소 · 전화번호 · 이메일 줄은 아예 안 읽어요 (캡처 사진은 증거로 내 기록에만 보관) */
+const ORDER_KEY=/주문\s*번호|주문\s*일(자|시)?|주문\s*상세|주문\s*내역|결제\s*(금액|수단|완료|정보)|구매\s*확정|배송\s*(완료|중|준비)|주문\s*완료|order\s*(no|number|date|details?)/ig;
+const PII_LINE=/받는\s*(분|사람)|수령인|수취인|주문자|구매자|주소|우편\s*번호|연락처|휴대\s*폰|핸드폰|전화|010[-\s.]?\d{3,4}|\d{2,3}-\d{3,4}-\d{4}|배송지|배송\s*메모|요청\s*사항|이메일|@|공동\s*현관|카드\s*번호|\*{3,}|님$/;
+function readOrder(lines){const L0=(lines||[]).map(x=>String(x||"").trim()).filter(Boolean);const all=L0.join("\n");
+  const hits=new Set((all.match(ORDER_KEY)||[]).map(x=>x.replace(/\s/g,"").slice(0,4)));if(hits.size<2)return null;
+  const L=L0.filter(t=>!PII_LINE.test(t));const o={date:"",no:"",paid:null,option:"",size:"",color:"",title:""};
+  const dm=t=>{const m=t.match(/(20\d\d)\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})/);return m?`${m[1]}-${m[2].padStart(2,"0")}-${m[3].padStart(2,"0")}`:""};
+  {const dl=L.find(t=>/주문|결제|order/i.test(t)&&dm(t))||L.find(t=>dm(t));if(dl)o.date=dm(dl)}
+  {const i=L.findIndex(t=>/주문\s*번호|order\s*(no|number)/i.test(t));if(i>=0){const m=(L[i].replace(/주문\s*번호|order\s*(no|number)\.?/ig," ")+" "+(L[i+1]||"")).match(/([A-Z0-9][A-Z0-9\-]{5,})/i);if(m)o.no=m[1]}}
+  const amt=t=>{const m=t.replace(/\s/g,"").match(/(\d{1,3}(?:,\d{3})+|\d{4,})원/);return m?+m[1].replace(/,/g,""):null};
+  {const keys=[/최종\s*결제/,/총\s*결제/,/결제\s*금액/,/실\s*결제/,/결제\s*완료/,/상품\s*금액/,/판매\s*가/];
+    for(const re of keys){const i=L.findIndex(t=>re.test(t));if(i>=0){const v=amt(L[i])??amt(L[i+1]||"");if(v){o.paid=v;break}}}
+    if(o.paid==null){const vs=L.map(amt).filter(v=>v!=null);if(vs.length)o.paid=Math.max(...vs)}}
+  {const oi=L.findIndex(t=>/^(옵션|선택\s*옵션|사이즈|size|색상|컬러|color)\s*[:：]?/i.test(t)||/[가-힣A-Za-z0-9]\s*\/\s*[A-Za-z0-9가-힣]/.test(t)&&t.length<40&&!amt(t)&&!dm(t));
+    if(oi>=0){o.option=L[oi].replace(/^(선택\s*)?옵션\s*[:：]?\s*/,"").trim();
+      const parts=o.option.split(/\s*[\/,|]\s*/).map(x=>x.replace(/^(사이즈|size|색상|컬러|color)\s*[:：]?\s*/i,"").trim()).filter(Boolean);
+      const SZ=/^(XXS|XS|S|M|L|XL|XXL|XXXL|[2-4]XL|FREE|F|ONE\s*SIZE|OS|\d{2,3}(\.\d)?|[0-9]|\d{2}\s*(inch|인치)?)$/i;
+      const sz=parts.find(x=>SZ.test(x));if(sz)o.size=sz.toUpperCase().replace(/\s+/g," ");const cl=parts.find(x=>x!==sz&&/[가-힣A-Za-z]/.test(x)&&!/수량|개$/.test(x));if(cl)o.color=cl;
+      /* 상품 이름: 옵션 바로 위에서 가격 · 날짜 · 주문 글자가 아닌 줄 */
+      for(let j=oi-1;j>=Math.max(0,oi-3);j--){const t=L[j];if(t.length>=4&&/[가-힣A-Za-z]{2}/.test(t)&&!amt(t)&&!dm(t)&&!ORDER_KEY.test(t)&&!/배송|교환|반품|리뷰|후기|문의|취소|장바구니/.test(t)){o.title=t;break}ORDER_KEY.lastIndex=0}}}
+  ORDER_KEY.lastIndex=0;return o}
+window.archiveOrder={read:readOrder};
 function detectSrc(text){return SRC_APPS.find(a=>a.re.test(text||""))||null}
 let shotQ="",shotPrice=null,shotSrc=null;
 function setShotSrc(app){const i=recSellers.findIndex(x=>x.fromShot);if(i>=0)recSellers.splice(i,1);shotSrc=app;
@@ -1415,6 +1439,21 @@ async function fromShot(dataUrl){
   const S=readShot(r.words,r.w||(im&&im.naturalWidth)||1080,r.h||(im&&im.naturalHeight)||2400);
   const SRC=detectSrc((S.lines||[]).join(" ")+" "+(r.text||""));if(!S.brand&&SRC&&SRC.brand)S.brand=SRC.brand;
   devLog({k:"share",msg:"캡처: "+JSON.stringify({brand:S.brand,title:S.title,price:S.price})});
+  const O=readOrder(S.lines);
+  if(O){/* 주문 내역 캡처: 산 옷(아카이브)으로 · 주문일 · 결제 금액 · 사이즈 · 주문번호 · 캡처는 증거로 보관 */
+    setKind("arc");const og=[];
+    if(O.title&&nameBlank()){$("fName").value=O.title;$("fName").classList.add("flash");og.push("이름")}
+    if(S.brand&&!$("fBrand").value){$("fBrand").value=S.brand;og.push("브랜드")}
+    if(O.date){$("fDate").value=O.date;og.push("주문일")}
+    if(O.paid){$("fPrice").value=O.paid.toLocaleString("ko-KR");document.querySelectorAll("#cur button").forEach(b=>b.setAttribute("aria-pressed",b.textContent==="₩"));og.push("결제 금액")}
+    if(O.size&&!$("fSize").value.trim()){$("fSize").value=O.size;og.push("사이즈")}
+    if(SRC&&!$("fShop").value.trim())$("fShop").value=SRC.name;
+    {const add=[O.no?"주문번호 "+O.no:"",O.option?"옵션 "+O.option:"",SRC?SRC.name+"에서 주문":""].filter(Boolean).join(" · ");if(add&&!$("fMemo").value.includes(O.no||add))$("fMemo").value=($("fMemo").value?$("fMemo").value+"\n":"")+add}
+    window.__receipt=dataUrl;
+    st.textContent=(og.length?"주문 내역에서 "+og.join(" · ")+" 읽었어요":"주문 내역 캡처예요 · 이름을 직접 적어 주세요")+" · 산 옷으로 저장하고 주문 캡처는 증거로 같이 보관해요";
+    const q=(O.title||S.title||"").trim();if(q&&(S.brand||$("fBrand").value)){try{await toOfficial(q,null,{ko:S.brand||$("fBrand").value,en:(S.ens||[])[0]||"",ens:S.ens||[],name:q})}catch(e){}
+      const after=$("fetchStatus").textContent;if(/^공식몰\(/.test(after))st.textContent="주문 내역에서 "+og.join(" · ")+" 읽었어요 · "+after+" · 주문 캡처도 같이 보관해요"}
+    return}
   const got=[];
   if(S.brand&&!$("fBrand").value){$("fBrand").value=S.brand;got.push("브랜드")}
   if(S.title&&nameBlank()){$("fName").value=S.title;$("fName").classList.add("flash");got.push("이름")}
