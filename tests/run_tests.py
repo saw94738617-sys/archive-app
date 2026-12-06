@@ -33,6 +33,8 @@ def tea_block(sz, a, b, c):
 PD_NONE = '<p>검색결과가 없습니다</p><ul><li><a href="/product/mto-레귤러-카라-드레스-셔츠-블루/91/category/67/display/1/"><span class="name">MTO) 레귤러 카라 드레스 셔츠 (블루)</span></a></li></ul>'
 PD_KUBAN = '<ul>' + ''.join(f'<li><a href="/product/x/{n}/category/65/display/1/"><span class="name">{t}</span></a></li>' for n, t in [(292, "쿠반 오픈카라 린넨 셔츠 (그레이)"), (291, "쿠반 오픈카라 린넨 셔츠 (네이비)"), (246, "[Restock] 쿠반 옥스포드 오버 셔츠 (그레이 S.P)")]) + '</ul>'
 PAGES = {
+    "https://iw.test/mto-soldout": '<html><head><title>[SOLDOUT] T47 Cargo Pants : FAKE FIELD</title></head><body><script>var imweb=1</script><h1>T47 Cargo Pants</h1><span class="real_price">326,000 KRW</span><p>*** 해당 제품은 주문 제작으로 판매됩니다.</p><p>*** 제품 발송 예정일은 주문일 기준 7 영업일 이내 입니다.</p><div class="buy_btn_wrap"><button class="buy">품절</button></div>' + "x" * 300 + '</body></html>',
+    "https://iw.test/no-mto": '<html><head><title>Shirt</title></head><body><script>var imweb=1</script><h1>Shirt</h1><span class="real_price">99,000원</span><p>이 상품은 주문 제작 불가 상품입니다.</p><button>장바구니</button>' + "x" * 300 + '</body></html>',
     "https://iw.test/shop_all/?idx=113": '<html><head><title>Test Field T47 Cargo Pants (Denim) : FAKE FIELD</title><meta property="og:title" content="Test Field T47 Cargo Pants (Denim) : FAKE FIELD"><meta property="og:image" content="https://iw.test/a.jpg"></head><body><script>var imweb=1</script><h1>Test Field T47 Cargo Pants (Denim)</h1><div class="pay_detail"><span class="real_price">326,000 KRW</span></div><button>장바구니</button>' + "x" * 300 + '</body></html>',
     "https://os.test/products/777-plain-toe": '<html><head><title>#Burgundy (TS-1000) – Sample Bootmaker Online Shop</title><meta property="og:title" content="#Burgundy (TS-1000)"><meta property="og:site_name" content="Sample Bootmaker Online Shop"><meta property="og:price:amount" content="866"><script src="https://cdn.shopify.com/s/x.js"></script><script>Shopify.currency = {"active":"JPY","rate":"1.0"};</script></head><body>' + "x" * 300 + '</body></html>',
     "https://os.test/products/777-plain-toe.js": json.dumps({"title": "777 plain toe Leather #Burgundy (TS-1000)", "vendor": "Sample Bootmaker Online Shop", "price": 10450000, "images": [], "variants": [{"title": "Burgundy / US6.5 (24.5)", "option1": "Burgundy", "option2": "US6.5 (24.5)", "price": 10450000, "available": True}, {"title": "Burgundy / US7.0 (25.0)", "option1": "Burgundy", "option2": "US7.0 (25.0)", "price": 10450000, "available": False}]}),
@@ -86,6 +88,8 @@ def run():
         rd = lambda u, expr: pg.evaluate("([u,e])=>window.archiveReadProduct(u).then(P=>(new Function('P','return '+e))(P))", [u, expr])
 
         check("아임웹: '326,000 KRW' 가격", rd("https://iw.test/shop_all/?idx=113", "[P.price,P.currency]"), [326000, "KRW"])
+        check("주문 제작인데 품절 → 주문 마감", rd("https://iw.test/mto-soldout", "[!!P.mto,!!P.closed]"), [True, True])
+        check("'주문 제작 불가' 문구는 주문 제작 아님", rd("https://iw.test/no-mto", "!!P.mto"), False)
         print("사이즈표")
         check("사이즈마다 따로 있는 표 합치기", rd("https://t.test/persize", "P.chart"),
               {"cols": ["5", "6"], "rows": [["가슴 단면", "59", "61"], ["총장", "71", "73"], [LONG, "87", "89"]]})

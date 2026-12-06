@@ -269,7 +269,7 @@ async function readProduct(url){
     if(ks.length&&ks.every(k=>!sizeLike(k))&&ks.some(k=>k.length>8||/\s.*\s/.test(k))){P.whole=ks.some(k=>P.stock[k]==="in")?"in":"out";delete P.stock;P.src.push("사이즈 없는 상품")}}
   /* 주문 제작(커스텀 · 오더메이드): 재고 개념이 없는 상품 */
   try{const d2=doc.cloneNode(true);d2.querySelectorAll("script,style,noscript,footer,header,nav").forEach(n=>n.remove());const bt=clean(d2.body?d2.body.textContent:"");
-    if(!P.stock&&/주문\s*(과|후|시|즉시|하시면|이\s*들어오면)?\s*(동시에|바로)?\s*제작|주문\s*제작|제작(이|에)?\s*(되며|됩니다|들어가|기간|소요)|\d+\s*(주|일|영업일)\s*(정도|가량|이상)?\s*(소요|걸립)|커스텀\s*(오더|제작|부츠|슈즈)?|오더\s*메이드|수\s*제작|비스포크|made[\s-]*to[\s-]*order|bespoke|custom\s*order|\bMTO\b/i.test(bt+" "+P.name)){P.mto=true;P.src.push("주문 제작")}
+    if(!P.stock&&/주문\s*(과|후|시|즉시|하시면|이\s*들어오면)?\s*(동시에|바로)?\s*제작(?!\s*(은|이)?\s*(불가|안\s*돼|안\s*됩|하지\s*않))|주문\s*제작(?!\s*(은|이)?\s*(불가|안\s*돼|안\s*됩|하지\s*않))|제작(이|에)?\s*(되며|됩니다|들어가|기간|소요)|\d+\s*(주|일|영업일)\s*(정도|가량|이상)?\s*(소요|걸립)|커스텀\s*(오더|제작|부츠|슈즈)?|오더\s*메이드|수\s*제작|비스포크|made[\s-]*to[\s-]*order|bespoke|custom\s*order|\bMTO\b/i.test(bt+" "+P.name)){P.mto=true;P.src.push("주문 제작")}
     if(P.mto)P.closed=/(주문|오더|접수)\s*(이\s*)?(마감|종료|중단)|판매\s*(중지|종료)/.test(bt)}catch(e){}
   if(!P.stock){try{const i=html.search(/"(?:soldOut|isSoldOut|sold_out|stockQuantity|inventory)"/i);if(i>=0)devLog({k:"info",host:new URL(url).hostname,msg:"재고 데이터 모양: "+html.slice(Math.max(0,i-160),i+160).replace(/\s+/g," ")})}catch(e){}}
   /* 색상별 재고 */
@@ -299,6 +299,10 @@ async function readProduct(url){
   if(P.brand){const bl=P.brand.toLowerCase();P.name=P.name.replace(new RegExp("^\\s*\\[\\s*"+P.brand.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"\\s*\\]\\s*","i"),"");if(P.name.toLowerCase().startsWith(bl+" "))P.name=P.name.slice(P.brand.length+1)}
   if(P.brand&&P.name.toLowerCase().startsWith(P.brand.toLowerCase()+" "))P.name=P.name.slice(P.brand.length+1);
   P.name=P.name.replace(/\s*[|·\-–]\s*[^|·\-–]{2,30}$/,m=>P.shop&&m.includes(P.shop)?"":m).trim();
+  /* 주문 제작 상품이 품절(SOLDOUT)로 닫혀 있으면 '주문 마감' — 페이지 제목 · 상품 전체 품절 · 구매 버튼 자리의 '품절' 글자 */
+  if(P.mto&&!P.closed){try{const t=clean(doc.title||"")+" "+clean((doc.querySelector('meta[property="og:title"]')||{}).content||"");
+    const btn=[...doc.querySelectorAll('button,a[class*="buy" i],a[class*="btn" i],[class*="buy" i],[class*="purchase" i],[class*="soldout" i],[class*="sold_out" i]')].some(e=>e.children.length<=1&&/^(품절|일시\s*품절|sold\s*-?\s*out|구매\s*불가|주문\s*불가)$/i.test(clean(e.textContent)));
+    if(/sold\s*-?\s*out|품절/i.test(t)||P.whole==="out"||btn){P.closed=true;P.src.push("주문 마감(품절)")}}catch(e){}}
   if(!P.currency){const host=new URL(url).hostname;P.currency=/\.jp$/.test(host)?"JPY":/\.kr$|\.co\.kr$/.test(host)?"KRW":""}
   return P;
 }
