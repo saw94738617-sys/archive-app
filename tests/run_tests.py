@@ -172,6 +172,12 @@ def run():
           let corner=-1,center=-1,w=0,h=0;if(a){const i=await load(a);w=i.naturalWidth;h=i.naturalHeight;const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');x.drawImage(i,0,0);corner=x.getImageData(0,0,1,1).data[3];center=x.getImageData(w>>1,h>>1,1,1).data[3]}
           return [!!a,corner,center,w<300&&h<400,b]}""")
         check("옷만 보기: 단색 배경은 지우고(가장자리 투명 · 옷은 그대로 · 잘라냄), 고르지 않은 배경은 그대로", cut, [True, 0, 255, True, None])
+        fur = pg.evaluate("""async()=>{const c=document.createElement('canvas');c.width=400;c.height=500;const x=c.getContext('2d');x.fillStyle='rgb(250,250,250)';x.fillRect(0,0,400,500);
+          x.fillStyle='rgb(160,90,40)';x.fillRect(100,150,200,300);const im=x.getImageData(0,0,400,500);let s=7;const rnd=()=>{s=(s*16807)%2147483647;return s/2147483647};
+          for(let y=90;y<170;y++)for(let X=90;X<310;X++){const v=236+rnd()*19;const k=(y*400+X)*4;im.data[k]=v;im.data[k+1]=v-4;im.data[k+2]=v-12}x.putImageData(im,0,0);
+          const load=u=>new Promise(ok=>{const i=new Image();i.onload=()=>ok(i);i.src=u});const out=window.archiveCutout.cutoutFrom(await load(c.toDataURL()));if(!out)return 'fallback';
+          const i=await load(out);const k=document.createElement('canvas');k.width=i.naturalWidth;k.height=i.naturalHeight;const kx=k.getContext('2d');kx.drawImage(i,0,0);const d=kx.getImageData(0,0,k.width,k.height).data;let op=0;for(let q=3;q<d.length;q+=4)if(d[q]>0)op++;return op>70000}""")
+        check("옷만 보기: 흰 털 · 흰 원단(결 있음)은 배경으로 안 지움", fur, True)
         check("이름으로 카테고리 자동 선택", cats, ["outer/coat", "outer/jacket", "bottom/denim", "top/tee", "shoes/boots", "acc/hat"])
         check("비긴202 '1size(예약발송)'", pg.evaluate(f"['1size(12월10일 예약발송)','2사이즈','SIZE 3'].map({A}.sizeKey)"), ["1", "2", "3"])
         txt = "<p>사이즈<br>-1사이즈 : 허리 37.5cm / 밑위 33.5cm / 허벅지 33cm / 밑단 29cm / 총장<br>107cm<br>-2사이즈 : 허리 39.5cm / 밑위 34cm / 허벅지 34cm / 밑단 30cm / 총장<br>108cm</p><p>모델 정보<br>-Height 178cm / Bust 86cm / Waist 66cm / 2사이즈</p>"
@@ -282,6 +288,17 @@ def run():
         pg.goto(INDEX); pg.wait_for_timeout(800)
         kk = pg.evaluate("""()=>[window.archiveNoFetch('https://store.kakao.com/unitedlabels/products/808756979'),openRec()||1]""")
         check("카카오 스토어는 직접 안 읽음", kk[0], True)
+        pg.close()
+
+        # ---- 옷마다 원래 사진 / 배경 지운 사진 ----
+        pg = b.new_page()
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.goto(INDEX); pg.wait_for_timeout(1000)
+        tg = pg.evaluate("""async()=>{const o=document.getElementById('ob');if(o)o.hidden=true;
+          ITEMS.push({id:'ct1',kind:'wish',c:'top',name:'x',photo:'data:image/png;base64,AAA',cut:'data:image/png;base64,CUT'});renderPins();
+          const has=()=>!!document.querySelector('.pin[data-id="ct1"] .cutph');const a=has();openDetail('ct1');$('dtCutTog').click();await new Promise(r=>setTimeout(r,200));
+          const b=has();const n=!!ITEMS.find(x=>x.id==='ct1').noCut;return [a,b,n]}""")
+        check("옷마다 원래 사진으로 보기 버튼", tg, [True, False, True])
         pg.close()
 
         # ---- 보안: javascript: 같은 주소는 링크로 안 만들어요 ----

@@ -1735,13 +1735,22 @@ function cutoutFrom(img){const MAX=640;let w=img.naturalWidth,h=img.naturalHeigh
   const border=[];for(let x=0;x<w;x++){border.push(x,(h-1)*w+x)}for(let y=0;y<h;y++){border.push(y*w,y*w+w-1)}
   const med=k=>{const a=border.map(i=>d[i*4+k]).sort((p,q)=>p-q);return a[a.length>>1]};const bg=[med(0),med(1),med(2)];
   const dist=i=>Math.abs(d[i*4]-bg[0])+Math.abs(d[i*4+1]-bg[1])+Math.abs(d[i*4+2]-bg[2]);
+  /* 결(텍스처) 검사: 스튜디오 배경은 매끈하고, 흰 털 · 니트 · 흰 원단은 결이 있어요 → 결이 있는 흰색은 옷으로 남겨요 */
+  const gr=i=>{const x=i%w;let g=0;const a=i*4;if(x<w-1){const b=a+4;g=Math.max(g,Math.abs(d[a]-d[b])+Math.abs(d[a+1]-d[b+1])+Math.abs(d[a+2]-d[b+2]))}if(x>0){const b=a-4;g=Math.max(g,Math.abs(d[a]-d[b])+Math.abs(d[a+1]-d[b+1])+Math.abs(d[a+2]-d[b+2]))}if(i+w<N){const b=a+w*4;g=Math.max(g,Math.abs(d[a]-d[b])+Math.abs(d[a+1]-d[b+1])+Math.abs(d[a+2]-d[b+2]))}if(i>=w){const b=a-w*4;g=Math.max(g,Math.abs(d[a]-d[b])+Math.abs(d[a+1]-d[b+1])+Math.abs(d[a+2]-d[b+2]))}return g};
+  const isBg=i=>{const dd=dist(i);return dd<18||(dd<48&&gr(i)<14)};
   const TOL=48;let near=0;for(const i of border)if(dist(i)<TOL)near++;if(near/border.length<0.88)return null; /* 배경이 고르지 않으면 그대로 */
-  const mask=new Uint8Array(N),st=new Int32Array(N);let sp=0;for(const i of border)if(!mask[i]&&dist(i)<TOL){mask[i]=1;st[sp++]=i}
-  while(sp){const i=st[--sp],x=i%w;const nb=[x>0?i-1:-1,x<w-1?i+1:-1,i-w,i+w];for(const j of nb)if(j>=0&&j<N&&!mask[j]&&dist(j)<TOL){mask[j]=1;st[sp++]=j}}
+  const mask=new Uint8Array(N),st=new Int32Array(N);let sp=0;for(const i of border)if(!mask[i]&&isBg(i)){mask[i]=1;st[sp++]=i}
+  while(sp){const i=st[--sp],x=i%w;const nb=[x>0?i-1:-1,x<w-1?i+1:-1,i-w,i+w];for(const j of nb)if(j>=0&&j<N&&!mask[j]&&isBg(j)){mask[j]=1;st[sp++]=j}}
   /* 바닥 그림자(배경보다 조금 어두운 회색)도 배경에 붙어 있으면 지워요 · 색이 있거나 진한 부분(옷)은 남겨요 */
-  {const bl=(bg[0]+bg[1]+bg[2])/3;if(bl>150){const sh=i=>{const r=d[i*4],g=d[i*4+1],b=d[i*4+2];const l=(r+g+b)/3;return Math.max(r,g,b)-Math.min(r,g,b)<20&&l>bl-75&&l<=bl+10};
+  {const bl=(bg[0]+bg[1]+bg[2])/3;if(bl>150){const sh=i=>{const r=d[i*4],g=d[i*4+1],b=d[i*4+2];const l=(r+g+b)/3;return Math.max(r,g,b)-Math.min(r,g,b)<20&&l>bl-75&&l<=bl+10&&gr(i)<12};/* 그림자는 매끈해요 · 결이 있는 회색 · 흰색은 옷 */
     for(let i=0;i<N;i++)if(mask[i])st[sp++]=i;
     while(sp){const i=st[--sp],x=i%w;const nb=[x>0?i-1:-1,x<w-1?i+1:-1,i-w,i+w];for(const j of nb)if(j>=0&&j<N&&!mask[j]&&sh(j)){mask[j]=1;st[sp++]=j}}}}
+  /* 품질 검사: 옷 조각이 자잘하게 흩어지면(흰 털 · 흰 원단이 먹힌 경우) 원래 사진 그대로, 몇 개 안 되는 점은 지워요 */
+  {const lab=new Int32Array(N).fill(-1),sizes=[];let big=0;
+    for(let i=0;i<N;i++)if(!mask[i]&&lab[i]<0){const id=sizes.length;let n=0;lab[i]=id;st[sp++]=i;while(sp){const k=st[--sp];n++;const x=k%w;const nb=[x>0?k-1:-1,x<w-1?k+1:-1,k-w,k+w];for(const j of nb)if(j>=0&&j<N&&!mask[j]&&lab[j]<0){lab[j]=id;st[sp++]=j}}sizes.push(n);if(n>big)big=n}
+    const tiny=sizes.map((n,id)=>[n,id]).filter(([n])=>n<big*0.02);const tinyArea=tiny.reduce((a,[n])=>a+n,0);
+    if(tiny.length>12||tinyArea>big*0.03)return null;
+    if(tiny.length){const kill=new Set(tiny.map(([,id])=>id));for(let i=0;i<N;i++)if(!mask[i]&&kill.has(lab[i]))mask[i]=1}}
   let fg=0,x0=w,y0=h,x1=0,y1=0;for(let i=0;i<N;i++)if(!mask[i]){fg++;const x=i%w,y=(i/w)|0;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
   if(fg<N*0.04||fg>N*0.96)return null;
   for(let i=0;i<N;i++){if(mask[i]){d[i*4+3]=0;continue}const x=i%w;const edge=(x>0&&mask[i-1])||(x<w-1&&mask[i+1])||(i>=w&&mask[i-w])||(i<N-w&&mask[i+w]);if(edge)d[i*4+3]=150}
@@ -1751,7 +1760,7 @@ function cutoutFrom(img){const MAX=640;let w=img.naturalWidth,h=img.naturalHeigh
 async function photoData(u){if(!u)return null;if(u.startsWith("data:"))return u;if(u.startsWith("idb:"))return null;if(!NATIVE)return null;try{return await blobToDataURL(await getImageBlob(u))}catch(e){return null}}
 let cutBusy=false;
 async function makeCutouts(){if(cutBusy)return;cutBusy=true;let n=0;
-  try{for(const it of ITEMS){const src=it.photo;if(!src||String(src).startsWith("idb:"))continue;const sig=hashStr(String(src).slice(0,200)+String(src).length);
+  try{for(const it of ITEMS){const src=it.photo;if(!src||String(src).startsWith("idb:"))continue;const sig="c2:"+hashStr(String(src).slice(0,200)+String(src).length);
       if(it.cutOf===sig)continue;if(!NATIVE&&!String(src).startsWith("data:"))continue;
       const data=await photoData(src);if(!data)continue;
       const img=await new Promise(ok=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>ok(null);i.src=data});if(!img)continue;
