@@ -1173,13 +1173,13 @@ async function listPhotos(interactive){const out=new Map();let tok="";
 async function putPhotoLocal(key,data){try{const t=tx("photos","readwrite");t.objectStore("photos").put(data,key);await new Promise((ok,no)=>{t.oncomplete=ok;t.onerror=()=>no(t.error)});knownPhotos.add(key);photoKey.set(data,key)}catch(e){}}
 function refsIn(it){const r=[];PF.forEach(f=>{if(typeof it[f]==="string")r.push([f,null,it[f]])});(it.photos||[]).forEach((u,i)=>{if(typeof u==="string")r.push(["photos",i,u])});return r}
 /* 목록에 사진 번호(idb:키)로만 있는 사진을 채워 넣기: 폰에 있으면 폰에서, 없으면 드라이브에서 */
-async function resolvePhotos(remote,interactive){let got=0,miss=0;const cache=new Map();
+async function resolvePhotos(remote,interactive){let got=0,miss=0,fixed=0;const cache=new Map();
   for(const it of ITEMS)for(const [f,i,v] of refsIn(it)){if(!v.startsWith("idb:"))continue;const k=v.slice(4);
     let d=cache.get(k);if(d===undefined){d=await getOne("photos",k).catch(()=>null);
       if(!d&&remote&&remote.has(k)){try{const r=await drive(`drive/v3/files/${remote.get(k)}?alt=media`,{raw:true},interactive);d=await r.text();if(d&&d.startsWith("data:")){await putPhotoLocal(k,d);got++}else d=null}catch(e){d=null}}
       cache.set(k,d||null)}
-    if(d){photoKey.set(d,k);if(i==null)it[f]=d;else it.photos[i]=d}else miss++}
-  return {got,miss}}
+    if(d){photoKey.set(d,k);if(i==null)it[f]=d;else it.photos[i]=d;fixed++}else miss++}
+  return {got,miss,fixed}}
 async function uploadPhotos(remote,interactive){let up=0;const seen=new Set();
   for(const it of ITEMS)for(const [,,v0] of refsIn(it)){let v=v0;
     if(v.startsWith("idb:")){const k0=v.slice(4);if(remote.has(k0)||seen.has(k0))continue;const d=await getOne("photos",k0).catch(()=>null);if(!d||!d.startsWith("data:"))continue;v=d;photoKey.set(d,k0)}
@@ -1192,10 +1192,11 @@ syncNow=async function(interactive){if(syncing)return syncing;syncing=(async()=>
   let f=await findBackup(interactive);let res={added:0,changed:0,removed:0,prefs:false};let remote=null;
   if(f&&f.modifiedTime!==G.syncMod){const r=await drive(`drive/v3/files/${f.id}?alt=media`,{},interactive);let R=null;try{R=await r.json()}catch(e){}
     if(R){res=mergeRemote(R);
-      if(ITEMS.some(it=>refsIn(it).some(([,,v])=>v.startsWith("idb:")))){remote=await listPhotos(interactive);const pr=await resolvePhotos(remote,interactive);if(pr.got)devLog({k:"ok",host:"동기화",msg:`사진 ${pr.got}장 받음${pr.miss?" · 못 받은 사진 "+pr.miss:""}`})}
-      if(res.added||res.changed||res.removed){if(typeof renderPins==="function")renderPins();if(typeof updateCounts==="function")updateCounts();if(typeof buildTree==="function")buildTree()}}}
+      if(ITEMS.some(it=>refsIn(it).some(([,,v])=>v.startsWith("idb:")))){remote=await listPhotos(interactive);const pr=await resolvePhotos(remote,interactive);if(pr.got)devLog({k:"ok",host:"동기화",msg:`사진 ${pr.got}장 받음${pr.miss?" · 못 받은 사진 "+pr.miss:""}`});if(pr.fixed)res.photos=pr.fixed}
+      /* 사진만 새로 받아도 화면을 다시 그려요 (예전엔 옷 기록이 바뀔 때만 → 사진 칸이 빈 채로 남았어요) */
+      if(res.added||res.changed||res.removed||res.photos){if(typeof renderPins==="function")renderPins();if(typeof updateCounts==="function")updateCounts();if(typeof buildTree==="function")buildTree()}}}
   if(ITEMS.some(it=>refsIn(it).some(([,,v])=>v.startsWith("idb:")))){if(!remote)remote=await listPhotos(interactive);const pr=await resolvePhotos(remote,interactive);
-    if(pr.got&&typeof renderPins==="function")renderPins();if(pr.miss)devLog({k:"warn",host:"동기화",msg:`사진 ${pr.miss}장을 드라이브에서 못 찾음 (${NATIVE?"폰":window.ARCHIVE_WEB?"PC 홈페이지":"PC"} · 드라이브 사진 ${remote.size}장)`})}
+    if(pr.fixed&&typeof renderPins==="function")renderPins();if(pr.miss)devLog({k:"warn",host:"동기화",msg:`사진 ${pr.miss}장을 드라이브에서 못 찾음 (${NATIVE?"폰":window.ARCHIVE_WEB?"PC 홈페이지":"PC"} · 드라이브 사진 ${remote.size}장)`})}
   inBk=true;try{await persistAll()}finally{inBk=false}
   if(!remote)remote=await listPhotos(interactive);
   const up=await uploadPhotos(remote,interactive);
@@ -1868,7 +1869,7 @@ async function photoDiag(){const dev=NATIVE?"폰":window.ARCHIVE_WEB?"PC 홈페�
       if(f){const R=await (await drive(`drive/v3/files/${f.id}?alt=media`,{},true)).json();const rm=new Map((R.items||[]).map(x=>[x.id,x]));
         for(const x of (R.items||[]))if(x.photo)refs++;
         for(const it of ITEMS){const r=rm.get(it.id);if(r&&r.photo&&(!it.photo||String(it.photo).startsWith("idb:"))&&it.photo!==r.photo){it.photo=r.photo;fill++}}}
-      const remote=await listPhotos(true);const pr=await resolvePhotos(remote,true);if(pr.got||fill){await persistAll();if(typeof renderPins==="function")renderPins()}
+      const remote=await listPhotos(true);const pr=await resolvePhotos(remote,true);if(pr.got||fill||pr.fixed)await persistAll();if(typeof renderPins==="function")renderPins();
       extra=`드라이브 기록 속 사진 ${refs} · 드라이브 사진 파일 ${remote.size} · 번호 채움 ${fill} · 받음 ${pr.got} · 못 받음 ${pr.miss}`}catch(e){extra="진단 실패: "+String(e&&e.message||e).slice(0,80)}}
   const a=photoStats();devLog({k:"warn",host:"사진 진단",msg:`${dev} · 기록 ${ITEMS.length} · 사진(전) 파일 ${b.data}/번호 ${b.idb}/주소 ${b.http}/없음 ${b.none} → (후) ${a.data}/${a.idb}/${a.http}/${a.none} · ${extra}`})}
 async function sendIssues(){try{await photoDiag()}catch(e){}const fresh=issueEntries();const ver=String(window.ARCHIVE_VERSION||"");
