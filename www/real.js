@@ -511,6 +511,18 @@ if(window.ARCHIVE_DEV){
   const ago=t=>{const s=(Date.now()-t)/1000;return s<60?"방금":s<3600?Math.floor(s/60)+"분 전":s<86400?Math.floor(s/3600)+"시간 전":Math.floor(s/86400)+"일 전"};
   const kb=n=>n>1048576?(n/1048576).toFixed(1)+"MB":Math.round(n/1024)+"KB";
   let lastTest=null;
+  let ibBox=null,ibTab="open",ibErr="";
+  const ibHTML=()=>{if(ibErr)return `<p class="sub" style="margin:10px 0 0">${escH(ibErr)}</p>`;if(!ibBox)return '<p class="sub" style="margin:10px 0 0">\'열기\'를 누르면 드라이브의 문제함을 읽어 와요.</p>';
+    const all=ibBox.issues||[],L=all.filter(x=>ibTab==="all"||(ibTab==="fixed"?x.status==="fixed":x.status!=="fixed"));
+    const nOpen=all.filter(x=>x.status!=="fixed").length;
+    const kindL={fail:"실패",warn:"확인",odd:"이상",user:"직접 신고",ok:"정보"};
+    return `<p class="sub" style="margin:10px 0 6px">고칠 문제 ${nOpen}개 · 고친 문제 ${all.length-nOpen}개${ibBox.updated?" · 마지막 보냄 "+ago(Date.parse(ibBox.updated)):""}</p>`+
+      (L.length?L.map(x=>`<div class="ibi${x.status==="fixed"?" ibfix":""}"><div class="ibh"><span class="ibk">${x.status==="fixed"?"✓ 고침":escH(kindL[x.kind]||x.kind||"문제")}</span><b>${escH(x.host||"?")}</b>${x.count>1?`<span class="ibn">×${x.count}</span>`:""}${x.reopened?'<span class="ibn">다시 생김</span>':""}</div>
+        <div class="ibm">${escH(x.msg||"")}</div>
+        ${x.url?`<a class="ibu" href="${escH(x.url)}" target="_blank" rel="noopener">${escH(x.url.replace(/^https?:\/\//,"").slice(0,60))}</a>`:""}
+        <div class="ibt">${x.last?ago(x.last):""}${x.ver?" · v"+escH(x.ver):""}${x.status==="fixed"&&x.why?" · 고친 내용: "+escH(x.why):""}</div></div>`).join(""):'<p class="sub" style="margin:6px 0 0">없어요 👍</p>')};
+  const ibLoad=async()=>{ibErr="";$("ibOut").innerHTML='<p class="sub" style="margin:10px 0 0">읽는 중…</p>';
+    try{ibBox=await loadIssueBox();if(!ibBox)ibErr="아직 문제함이 없어요 · 문제 보내기를 먼저 눌러 주세요"}catch(e){ibErr="문제함을 못 읽었어요 · 구글 동기화가 켜져 있는지 확인해 주세요"}renderDev()};
   window.renderDev=async function(){
     let L=[];try{L=JSON.parse(localStorage.getItem(LOGK)||"[]")}catch(e){}
     const today=new Date().toDateString(),reads=L.filter(x=>(x.k==="ok"||x.k==="fail")&&new Date(x.t).toDateString()===today);
@@ -524,6 +536,9 @@ if(window.ARCHIVE_DEV){
     <div class="dv"><h3>링크 읽기 테스트</h3>
       <div class="dvin"><input id="dvUrl" type="url" placeholder="https:// 상품 링크" inputmode="url"><button type="button" id="dvRun">읽기</button></div>
       <div id="dvOut">${lastTest||'<p class="sub" style="margin:8px 0 0">링크를 넣으면 앱이 그 페이지에서 무엇을 읽었는지 그대로 보여줘요. 저장은 안 해요.</p>'}</div></div>
+    <div class="dv"><h3>문제함</h3><div class="sub">문제 보내기로 모은 문제를 그대로 보여줘요 · Claude가 고친 건 '고침'으로 바뀌어요</div>
+      <div class="chips" id="ibChips" style="margin-top:10px">${[["open","고칠 문제"],["fixed","고친 문제"],["all","전부"]].map(([v,l])=>`<button type="button" data-v="${v}" aria-pressed="${ibTab===v}">${l}</button>`).join("")}<button type="button" id="ibLoad">${ibBox?"새로고침":"열기"}</button></div>
+      <div id="ibOut">${ibHTML()}</div></div>
     <div class="dv"><h3>오늘 쇼핑몰 확인</h3><div class="big">${reads.length}<small> 번 · 실패 ${reads.filter(x=>x.k==="fail").length}</small></div>
       <div class="sub" style="margin-top:8px">링크 가져오기 · 지금 확인 · 알림 확인을 모두 센 횟수예요 · 마지막 알림 확인 ${lc?ago(lc):"없음"}</div></div>
     <div class="dv"><h3>재고 · 가격 자동 확인 간격</h3><div class="sub">너무 자주 확인하면 쇼핑몰이 차단할 수 있어요</div>
@@ -550,6 +565,8 @@ if(window.ARCHIVE_DEV){
       <div><span>외부 API</span><b>없음 · 0원</b></div></div></div>
     <p class="sub" style="margin:18px 4px 0;line-height:1.6">이 화면은 내 폰용 개발자 빌드에만 있어요. 일반 빌드에는 메뉴가 없어요.</p>`;
     const cp=async t=>{try{await navigator.clipboard.writeText(t);toast("복사했어요")}catch(e){const a=document.createElement("textarea");a.value=t;document.body.appendChild(a);a.select();document.execCommand("copy");a.remove();toast("복사했어요")}};
+    $("ibLoad").onclick=ibLoad;
+    $("ibChips").onclick=e=>{const b=e.target.closest("button[data-v]");if(!b)return;ibTab=b.dataset.v;renderDev()};
     $("ckChips").onclick=e=>{const b=e.target.closest("button");if(!b)return;try{localStorage.setItem("archive-check",b.dataset.v)}catch(x){}renderDev();toast(b.textContent+" 확인하도록 바꿨어요")};
     $("dvRun").onclick=async()=>{const u=$("dvUrl").value.trim();if(!okUrl(u)){toast("https:// 링크를 넣어주세요");return}
       $("dvOut").innerHTML='<p class="sub" style="margin:8px 0 0">읽는 중…</p>';const t0=Date.now();
@@ -1872,6 +1889,9 @@ async function photoDiag(){const dev=NATIVE?"폰":window.ARCHIVE_WEB?"PC 홈페�
       const remote=await listPhotos(true);const pr=await resolvePhotos(remote,true);if(pr.got||fill||pr.fixed)await persistAll();if(typeof renderPins==="function")renderPins();
       extra=`드라이브 기록 속 사진 ${refs} · 드라이브 사진 파일 ${remote.size} · 번호 채움 ${fill} · 받음 ${pr.got} · 못 받음 ${pr.miss}`}catch(e){extra="진단 실패: "+String(e&&e.message||e).slice(0,80)}}
   const a=photoStats();devLog({k:"warn",host:"사진 진단",msg:`${dev} · 기록 ${ITEMS.length} · 사진(전) 파일 ${b.data}/번호 ${b.idb}/주소 ${b.http}/없음 ${b.none} → (후) ${a.data}/${a.idb}/${a.http}/${a.none} · ${extra}`})}
+/* 문제함 읽기 (개발자 설정에서 보기) — 없으면 null */
+async function loadIssueBox(){if(window.loadIssueBoxTest)return window.loadIssueBoxTest;const q=encodeURIComponent(`name='${ISSUE_FILE}' and trashed=false`);const r=await drive(`drive/v3/files?spaces=drive&q=${q}&fields=files(id)&orderBy=modifiedTime desc`,{},true);const f0=((await r.json()).files||[])[0];
+  if(!f0)return null;const t=await (await drive(`drive/v3/files/${f0.id}?alt=media`,{raw:true},true)).text();const j=JSON.parse(t||"{}");return j&&Array.isArray(j.issues)?j:{issues:[]}}
 async function sendIssues(){try{await photoDiag()}catch(e){}const fresh=issueEntries();const ver=String(window.ARCHIVE_VERSION||"");
   try{toast("문제함에 보내는 중…");
     const q=encodeURIComponent(`name='${ISSUE_FILE}' and trashed=false`);const r=await drive(`drive/v3/files?spaces=drive&q=${q}&fields=files(id,description)&orderBy=modifiedTime desc`,{},true);const f0=((await r.json()).files||[])[0];

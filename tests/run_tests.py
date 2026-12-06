@@ -277,6 +277,19 @@ def run():
         check("PC 홈페이지: 링크 붙여넣기 → 위시 1순위로 저장 · 폰이 채울 표시", web, [True, "링크로 담음 · shop.example.com", "wish", "1", True])
         pg.close()
 
+        # ---- 개발자 설정: 문제함 보기 (드라이브 읽기는 가짜로) ----
+        pg = b.new_page()
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.add_init_script("window.ARCHIVE_DEV=true;")
+        pg.goto(INDEX); pg.wait_for_timeout(1200)
+        ib = pg.evaluate("""async()=>{const o=document.getElementById('ob');if(o)o.hidden=true;
+          window.loadIssueBoxTest={issues:[{key:'a',kind:'fail',host:'shop.test',msg:'사이즈표 못 가져옴',url:'https://shop.test/p',count:3,last:Date.now(),ver:'0.1.1',status:'open'},{key:'b',kind:'warn',host:'x.test',msg:'고친 것',count:1,last:Date.now(),status:'fixed',why:'고쳤어요'}],updated:new Date().toISOString()};
+          await renderDev();$('ibLoad').click();await new Promise(r=>setTimeout(r,300));
+          const t1=$('ibOut').textContent;document.querySelector('#ibChips [data-v="fixed"]').click();await new Promise(r=>setTimeout(r,200));const t2=$('ibOut').textContent;
+          return [t1.includes('사이즈표 못 가져옴')&&t1.includes('×3')&&!t1.includes('고친 것'), t2.includes('고친 것')&&t2.includes('고쳤어요')]}""")
+        check("개발자 설정: 문제함 열기 · 고칠/고친 문제 나눠 보기", ib, [True, True])
+        pg.close()
+
         # ---- PC 홈페이지: 기록 화면 '가져오기'는 시안 예시 사진 없이 링크만 담기 ----
         pg = b.new_page()
         pg.on("pageerror", lambda e: errs.append(str(e)))
