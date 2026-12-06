@@ -281,7 +281,10 @@ async function readProduct(url){
     if(!by){const d=optionColors(doc);if(d)P.colorsOnly=d}
     if(by){P.stockBy=by;P.colors=Object.keys(by)}else if(P.colorsOnly)P.colors=P.colorsOnly}catch(e){}
   if(P.price==null){const pe=doc.querySelector('[itemprop=price][content],meta[itemprop=price]');if(pe)P.price=+String(pe.getAttribute("content")).replace(/[^\d.]/g,"")||null}
-  if(P.price==null){for(const el of doc.querySelectorAll('#span_product_price_text,.item_price,.prd_price,.price_info .price,.prdPrice,.price strong,strong.price,.sale_price,.price')){const m=clean(el.textContent).match(/([\d]{1,3}(?:,\d{3})+|\d{4,})\s*원/);if(m){P.price=+m[1].replace(/,/g,"");P.currency=P.currency||"KRW";P.src.push("가격 글자");break}}}
+  /* 가격 글자: '326,000원' · '326,000 KRW' · '₩326,000' 모두 · 아임웹(real_price) 등 · 마지막엔 class에 price가 든 칸 (취소선 가격은 건너뜀) */
+  if(P.price==null){const RX=/(?:₩|KRW)\s*([\d]{1,3}(?:,\d{3})+|\d{4,})|([\d]{1,3}(?:,\d{3})+|\d{4,})\s*(?:원|KRW)/i;
+    const pick=sel=>{for(const el of doc.querySelectorAll(sel)){if(el.closest("del,s,strike,.consumer,.org_price,.origin_price,.original_price,.before_price"))continue;const m=clean(el.textContent).match(RX);if(m){P.price=+(m[1]||m[2]).replace(/,/g,"");P.currency=P.currency||"KRW";P.src.push("가격 글자");return true}}return false};
+    pick('#span_product_price_text,.item_price,.prd_price,.price_info .price,.prdPrice,.price strong,strong.price,.sale_price,.real_price,.price')||pick('[class*="price" i]')}
   if(!P.stock&&offers.length===1&&offers[0].availability)P.whole=availOf(offers[0].availability);
   P.chart=findChart(doc);if(P.chart)P.src.push("실측표");P.htmlLen=html.length;
   /* 모바일 화면에 상세 설명이 안 들어 있는 쇼핑몰(카페24 일부): 같은 페이지의 PC 화면으로 한 번 더 */
@@ -395,6 +398,8 @@ async function refreshItem(it,quiet){
       /* 예전에 잘려 들어간 이름 · 브랜드 · 이상한 가격 바로잡기 (오리엔탈 '#Burgundy (FG-3030)' · '₩866' 등) */
       if(P.name&&it.name&&P.name.length>it.name.length&&P.name.toLowerCase().includes(String(it.name).toLowerCase().trim())){it.name=clean(P.name);it.upd=Date.now()}
       if(it.brand){const nb=brandTail(it.brand);if(nb!==it.brand){it.brand=nb;it.upd=Date.now()}}
+      /* 가격 칸이 비어 있으면 어느 판매처 가격이든 채워요 (PC에서 링크로 담은 옷 등) */
+      if(!String(it.price||"").trim()&&P.price!=null){const fp=fmtPrice(P.price,P.currency);if(fp){it.price=fp;it.upd=Date.now()}}
       {const m=String(it.price||"").match(/^₩\s*([\d,]+)$/);if(m&&+m[1].replace(/,/g,"")<1000&&P.price!=null){const fp=fmtPrice(P.price,P.currency);if(fp){it.price=fp;it.upd=Date.now()}}}
       /* 브랜드 줄이 이름으로 들어간 경우(예: 'NOMANUAL 노매뉴얼 0 21만') → 읽은 상품 이름으로 */
       if(P.name){const nm=String(it.name||"");let hostW="";try{hostW=new URL(s.url).hostname.replace(/^www\.|^m\./,"").split(".")[0]}catch(e){}
@@ -1095,6 +1100,8 @@ async function syncNow(interactive){if(syncing)return syncing;syncing=(async()=>
   devLog({k:"ok",host:"동기화",msg:`옷 ${ITEMS.length}개 · 받음 +${res.added} ~${res.changed} -${res.removed}`});
   if(res.added||res.changed||res.removed)toast(`다른 폰 기록을 합쳤어요 · ${[res.added&&`새 옷 ${res.added}`,res.changed&&`바뀐 옷 ${res.changed}`,res.removed&&`지운 옷 ${res.removed}`].filter(Boolean).join(" · ")}`);
   if(res.prefs)toast("다른 폰에서 바꾼 설정은 앱을 다시 열면 적용돼요");
+  /* PC에서 링크로 담은 옷이 방금 들어왔으면 기다리지 않고 바로 채워요 */
+  if(NATIVE&&(res.added||res.changed)&&ITEMS.some(x=>x.fillPending))setTimeout(()=>fillPendingItems(),400);
   if(typeof renderAcct==="function"&&$("acctCard"))renderAcct();return "ok"})();
   try{return await syncing}finally{syncing=null}}
 uploadBackup=syncNow;
@@ -1198,6 +1205,8 @@ syncNow=async function(interactive){if(syncing)return syncing;syncing=(async()=>
   devLog({k:"ok",host:"동기화",msg:`옷 ${ITEMS.length}개 · 목록 ${Math.round(json.length/1024)}KB · 사진 올림 ${up} · 받음 +${res.added} ~${res.changed} -${res.removed}`});
   if(res.added||res.changed||res.removed)toast(`다른 폰 기록을 합쳤어요 · ${[res.added&&`새 옷 ${res.added}`,res.changed&&`바뀐 옷 ${res.changed}`,res.removed&&`지운 옷 ${res.removed}`].filter(Boolean).join(" · ")}`);
   if(res.prefs)toast("다른 폰에서 바꾼 설정은 앱을 다시 열면 적용돼요");
+  /* PC에서 링크로 담은 옷이 방금 들어왔으면 기다리지 않고 바로 채워요 */
+  if(NATIVE&&(res.added||res.changed)&&ITEMS.some(x=>x.fillPending))setTimeout(()=>fillPendingItems(),400);
   if(typeof renderAcct==="function"&&$("acctCard"))renderAcct();return "ok"})();
   try{return await syncing}finally{syncing=null}};
 uploadBackup=syncNow;window.archiveSync=syncNow;
@@ -1746,7 +1755,7 @@ async function fillPendingItems(){if(!NATIVE||fillBusy)return;const list=ITEMS.f
   finally{fillBusy=false}
   if(n){await persistAll();if(typeof renderPins==="function")renderPins();toast(`PC에서 담은 옷 ${n}개를 채웠어요`);if(G.on)try{await syncNow(false)}catch(e){}}}
 window.archiveFillPending=fillPendingItems;
-if(NATIVE){setTimeout(fillPendingItems,9000);setInterval(fillPendingItems,120000)}
+if(NATIVE){setTimeout(fillPendingItems,9000);setInterval(fillPendingItems,120000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)setTimeout(fillPendingItems,3000)})}
 if(window.archiveDesktop||window.ARCHIVE_WEB)document.documentElement.classList.add("pcmode");
 /* PC(설치 · 홈페이지): 복사 · 붙여넣기한 링크나 캡처를 '담기' 누르면 뒤에서 채우고 저장까지 (한 번에 하나씩) */
 let quickQ=Promise.resolve();
