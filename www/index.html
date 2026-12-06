@@ -88,6 +88,7 @@ html.pcmode .app .masonry.ranked[data-cols="4"]{grid-template-columns:repeat(aut
 
 .linkcard{background:var(--indigo);color:var(--cream);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px}
 .lc-h b{display:block;font-size:15px}
+.shotpick{display:flex;flex-direction:column;align-items:center;gap:2px;padding:11px;border-radius:12px;border:1px dashed rgba(255,255,255,.35);cursor:pointer;font-size:14px;text-align:center}.shotpick small{font-size:11px;opacity:.7}.shotpick.drag{background:rgba(255,255,255,.08);border-style:solid}
 .lc-h small{display:block;font-size:11.5px;opacity:.75}
 .linkcard .linkrow{display:flex;gap:8px}
 .linkcard .linkrow input{flex:1;min-width:0;border:0;border-radius:10px;padding:11px 12px;font:inherit;font-size:14.5px;background:var(--paper);color:var(--indigo)}
@@ -1099,8 +1100,9 @@ svg{display:block}
       <div class="kind" id="kind"><button type="button" data-k="arc" aria-pressed="true">샀어요 · 아카이브</button><button type="button" data-k="wish" aria-pressed="false">갖고 싶어요 · 위시</button></div>
 
       <div class="linkcard">
-        <div class="lc-h"><b>링크로 추가</b><small>쇼핑몰 링크를 붙여넣으면 사진 · 이름 · 가격을 채워요</small></div>
+        <div class="lc-h"><b>링크 · 사진으로 추가</b><small>쇼핑몰 링크나 상품 · 주문 내역 캡처를 넣으면 이름 · 가격 · 사진을 채워요</small></div>
         <div class="linkrow"><input id="fLink" type="url" inputmode="url" placeholder="https:// 길게 눌러 붙여넣기" aria-label="상품 링크"><button class="fetch" id="fetchBtn" type="button">가져오기</button></div>
+        <label class="shotpick" id="shotPick"><input type="file" id="shotFile" accept="image/*" hidden>📷 사진 · 캡처로 담기<small>상품 화면 · 주문 내역 캡처 · 옷 사진</small></label>
         <p class="fstat" id="fetchStatus" aria-live="polite"></p>
         <div class="pgal" id="pgal" hidden></div>
       </div>
@@ -1956,6 +1958,16 @@ applyTheme();
 </script>
 <script>
 /* ---------- 첫 화면 사진: 내 사진 추가 ---------- */
+/* 기록 화면에서 사진 · 캡처로 담기: 파일 고르기 · 끌어다 놓기 · Ctrl+V → 캡처 읽기(이름 · 가격 · 주문 내역)와 같은 길로 */
+async function shotFromFile(f){if(!f||!/^image\//.test(f.type||""))return;let b=f;try{b=await shrink(f,2000)}catch(e){}
+  const url=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(b)});
+  if(window.archiveShot&&window.archiveShot.from)window.archiveShot.from(url);else{recCands=[url];recSel=[0];applyPick();renderPicker()}}
+document.addEventListener("change",e=>{if(e.target.id!=="shotFile")return;const f=e.target.files&&e.target.files[0];e.target.value="";shotFromFile(f)});
+{const zone=()=>document.getElementById("shotPick");
+  document.addEventListener("dragover",e=>{const z=zone();if(z&&rec.classList.contains("on")&&e.target.closest&&e.target.closest(".linkcard")&&e.dataTransfer&&[...e.dataTransfer.types].includes("Files")){e.preventDefault();z.classList.add("drag")}});
+  document.addEventListener("dragleave",e=>{const z=zone();if(z&&e.target===z)z.classList.remove("drag")});
+  document.addEventListener("drop",e=>{const z=zone();if(!z||!rec.classList.contains("on")||!e.target.closest||!e.target.closest(".linkcard"))return;const f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0];if(f&&/^image\//.test(f.type)){e.preventDefault();e.stopPropagation();z.classList.remove("drag");shotFromFile(f)}},true);
+  document.addEventListener("paste",e=>{if(!rec.classList.contains("on"))return;const it=[...((e.clipboardData||{}).items||[])].find(x=>/^image\//.test(x.type));if(!it)return;e.preventDefault();e.stopPropagation();shotFromFile(it.getAsFile())},true)}
 async function shrink(file,max){
   let src,w,hh;
   try{const b=await createImageBitmap(file);src=b;w=b.width;hh=b.height}

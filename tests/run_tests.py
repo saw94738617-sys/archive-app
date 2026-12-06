@@ -347,6 +347,18 @@ def run():
               [["2024-11-25", "2024112512345678", 2350000, "46", "Brandy Cream", "Owen Barry Wilson Shearling Jacket"], ["2023-03-07", "20230307-0000123", 98300, "M", "EMBROIDERED TRACK TOP"], None, False])
         pg.close()
 
+        # ---- 기록 화면: 사진 · 캡처로 담기 ----
+        import base64 as _b64, tempfile as _tf
+        _png = _tf.NamedTemporaryFile(suffix=".png", delete=False); _png.write(_b64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")); _png.close()
+        pg = b.new_page()
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.goto(INDEX); pg.wait_for_timeout(1000)
+        pg.evaluate("()=>{const o=document.getElementById('ob');if(o)o.hidden=true;openRec()}")
+        pg.set_input_files("#shotFile", _png.name); pg.wait_for_timeout(800)
+        sp = pg.evaluate("()=>[!!document.getElementById('shotPick'),$('photo').classList.contains('has'),$('fetchStatus').textContent.includes('사진을 넣었어요')]")
+        check("기록 화면: 사진 · 캡처로 담기 버튼 → 사진 들어감", sp, [True, True, True])
+        pg.close()
+
         # ---- 보안: javascript: 같은 주소는 링크로 안 만들어요 ----
         pg = b.new_page()
         pg.on("pageerror", lambda e: errs.append(str(e)))

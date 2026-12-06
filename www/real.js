@@ -1432,7 +1432,7 @@ async function fromShot(dataUrl){
       if(res&&res.r&&!res.chart&&LB_SHOT.test(res.r.text||"")&&dtOpen){toast("사이즈표 모양을 못 읽었어요 · 표 부분만 보이게 다시 캡처해 주세요");return}}}
   if(!rec.classList.contains("on")){openRec();setKind("wish")}
   const st=$("fetchStatus");
-  if(!OCR){toast("캡처 글자 읽기는 폰 앱에서 돼요");return}
+  if(!OCR){if(!recCands.length&&!$("photo").classList.contains("has")){recCands=[dataUrl];recSel=[0];applyPick();renderPicker()}st.textContent="사진을 넣었어요 · 캡처 글자 읽기는 폰 앱 · PC 홈페이지에서 돼요";return}
   st.innerHTML='<span class="spin"></span>캡처에서 글자 읽는 중…';
   let r;try{r=await OCR.read({data:dataUrl})}catch(e){st.textContent="캡처의 글자를 읽지 못했어요 · 직접 적어 주세요";return}
   const im=await new Promise(ok=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>ok(null);i.src=dataUrl});
