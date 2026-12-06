@@ -79,8 +79,11 @@ window.addEventListener("pagehide",()=>persistAll());
 const UA="Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36";
 const UA_PC="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
 const uaFor=u=>/musinsa\.com|onelink\.me|page\.link|app\.link/i.test(u)?UA_PC:UA;
+getText.last={};
 async function getText(url,ua){
   if(window.__testPages&&url in window.__testPages){const v=window.__testPages[url];if(v===null)throw new Error("404");return v}
+  /* 같은 쇼핑몰에는 1.2초에 한 번만 (옷이 많아져도 쇼핑몰에 부담 · 차단 안 되게) */
+  {let h="";try{h=new URL(url).hostname}catch(e){}if(h){const now=Date.now(),next=Math.max(now,(getText.last[h]||0)+1200);getText.last[h]=next;if(next>now)await new Promise(r=>setTimeout(r,next-now))}}
   if(Http){const r=await Http.get({url,headers:{"User-Agent":ua||uaFor(url),"Accept":"text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8","Accept-Language":"ko-KR,ko;q=0.9,ja;q=0.7,en;q=0.6"},responseType:"text",connectTimeout:15000,readTimeout:20000});
     if(r.status>=400)throw new Error("HTTP "+r.status);return typeof r.data==="string"?r.data:JSON.stringify(r.data)}
   const r=await fetch(url);if(!r.ok)throw new Error("HTTP "+r.status);return await r.text()}
@@ -394,6 +397,18 @@ document.addEventListener("click",async e=>{
 },true);
 
 /* 재고 다시 확인 */
+/* 빈 칸 채우기 (PC에서 담은 옷 · 반쯤 채워진 옷): '지금 확인' · 폰 자동 채우기가 같이 써요
+   이름(비었거나 '링크로 담음') · 브랜드 · 대표 사진 · 가격 · 사이즈표 · 카테고리 추정 · '채울 것' 표시 */
+function fillBlanks(it,P,s){let ch=false;
+  if(P.name&&(!String(it.name||"").trim()||/^링크로 담음/.test(it.name||""))){it.name=clean(P.name);ch=true}
+  if(P.brand&&!String(it.brand||"").trim()){it.brand=brandTail(P.brand);ch=true}
+  if(!it.photo&&P.images&&P.images[0]){it.photo=P.images[0];ch=true}
+  if(!String(it.price||"").trim()&&P.price!=null){const fp=fmtPrice(P.price,P.currency);if(fp){it.price=fp;ch=true}}
+  if(!it.chart&&P.chart&&P.chart.rows&&P.chart.rows.length){it.chart=P.chart;ch=true}
+  if(it.catGuess&&typeof CAT_GUESS!=="undefined"&&it.name&&!/^링크로 담음/.test(it.name)){const g=CAT_GUESS.find(([id,re])=>CATS.some(c=>c.id===id)&&re.test(it.name));if(g){it.c=g[0];const sb=g[2].find(([sid,re])=>re.test(it.name));it.s=sb?sb[0]:""}delete it.catGuess;ch=true}
+  if(s&&!s.shop&&P.shop){s.shop=P.shop;ch=true}
+  if(it.fillPending&&P.name){it.fillPending=false;ch=true}
+  if(ch)it.upd=Date.now();return ch}
 async function refreshItem(it,quiet){
   const res=[];for(const s of (it.sellers||[])){try{const P=await readProduct(s.url);
       if(!P.stock&&!P.whole&&!P.stockBy&&!P.mto){let h="";try{h=new URL(s.url).hostname}catch(e){}devLog({k:"fail",host:h,url:s.url,msg:"재고 사이즈 못 읽음 · "+String(it.name||"").slice(0,30)})}
@@ -404,9 +419,7 @@ async function refreshItem(it,quiet){
       /* 예전에 잘려 들어간 이름 · 브랜드 · 이상한 가격 바로잡기 (오리엔탈 '#Burgundy (FG-3030)' · '₩866' 등) */
       if(P.name&&it.name&&P.name.length>it.name.length&&P.name.toLowerCase().includes(String(it.name).toLowerCase().trim())){it.name=clean(P.name);it.upd=Date.now()}
       if(it.brand){const nb=brandTail(it.brand);if(nb!==it.brand){it.brand=nb;it.upd=Date.now()}}
-      if(P.name&&/^링크로 담음/.test(it.name||"")){it.name=clean(P.name);if(P.brand&&!it.brand)it.brand=brandTail(P.brand);it.upd=Date.now()}
-      /* 가격 칸이 비어 있으면 어느 판매처 가격이든 채워요 (PC에서 링크로 담은 옷 등) */
-      if(!String(it.price||"").trim()&&P.price!=null){const fp=fmtPrice(P.price,P.currency);if(fp){it.price=fp;it.upd=Date.now()}}
+      fillBlanks(it,P,s);
       {const m=String(it.price||"").match(/^₩\s*([\d,]+)$/);if(m&&+m[1].replace(/,/g,"")<1000&&P.price!=null){const fp=fmtPrice(P.price,P.currency);if(fp){it.price=fp;it.upd=Date.now()}}}
       /* 브랜드 줄이 이름으로 들어간 경우(예: 'NOMANUAL 노매뉴얼 0 21만') → 읽은 상품 이름으로 */
       if(P.name){const nm=String(it.name||"");let hostW="";try{hostW=new URL(s.url).hostname.replace(/^www\.|^m\./,"").split(".")[0]}catch(e){}
@@ -424,6 +437,9 @@ async function refreshItem(it,quiet){
   if(!quiet){const ok=res.filter(r=>r.ok).length;toast(ok?`${ok}곳 확인했어요 · ${stamp()}`:"판매처 페이지를 읽지 못했어요")}
   return res}
 document.addEventListener("click",async e=>{
+  /* PC 홈페이지: 쇼핑몰을 못 읽으니 '폰이 다시 확인할 것'으로 표시만 → 폰 앱이 열리면 채워요 */
+  if(!NATIVE&&window.ARCHIVE_WEB&&e.target.closest("#stRefresh")){e.stopImmediatePropagation();e.preventDefault();const it=ITEMS.find(x=>x.id===dtId);if(!it)return;
+    it.fillPending=true;it.upd=Date.now();await persistAll();if(typeof renderPins==="function")renderPins();toast("폰 아카이브를 열면 이 옷을 다시 확인해서 빈 칸을 채워요");if(G.on)try{await syncNow(false)}catch(_){}return}
   if(!NATIVE)return;
   if(e.target.closest("#stRefresh")){e.stopImmediatePropagation();e.preventDefault();const it=ITEMS.find(x=>x.id===dtId);if(!it)return;
     const b=e.target.closest("#stRefresh");b.disabled=true;b.textContent="확인 중…";await refreshItem(it);openDetail(it.id);persistAll();if(typeof renderPins==="function")renderPins();return}
@@ -1072,11 +1088,14 @@ function fpOf(it){const o=packItem(it);delete o.upd;delete o.brSeen;return JSON.
 function idTime(id){const m=/^i([0-9a-z]{6,})$/.exec(id||"");if(!m)return 1;const t=parseInt(m[1],36);return t>1e12&&t<=Date.now()+864e5?t:1}
 function prefsStr(){try{return localStorage.getItem("archive-prefs")||"{}"}catch(e){return "{}"}}
 function prefsUpd(){return +(localStorage.getItem("archive-prefs-upd")||0)}
+/* 칸별 고친 시각(it.fu): 폰과 PC가 같은 옷의 다른 칸을 고쳐도 둘 다 살아남게 */
+const FPF=new Map(),FU_SKIP=new Set(["id","upd","fu","brSeen","photo","photos","chartImg","cut","cutOf"]);
+function fieldsOf(it){const o=packItem(it),m={};for(const k of Object.keys(o))if(!FU_SKIP.has(k))m[k]=JSON.stringify(o[k]);return m}
 function stampChanges(){const now=Date.now(),seen=new Set();
   for(const it of ITEMS){seen.add(it.id);const f=fpOf(it),old=FP.get(it.id);
     if(old===undefined){if(!it.upd)it.upd=(now-idTime(it.id)<6e4)?now:idTime(it.id)}
-    else if(old!==f)it.upd=now;
-    FP.set(it.id,f);if(DELS[it.id]&&DELS[it.id]<it.upd){delete DELS[it.id];saveDels()}}
+    else if(old!==f){it.upd=now;const a=FPF.get(it.id)||{},b=fieldsOf(it);it.fu=it.fu||{};for(const k of new Set([...Object.keys(a),...Object.keys(b)]))if(a[k]!==b[k])it.fu[k]=now}
+    FP.set(it.id,f);FPF.set(it.id,fieldsOf(it));if(DELS[it.id]&&DELS[it.id]<it.upd){delete DELS[it.id];saveDels()}}
   for(const id of [...FP.keys()])if(!seen.has(id)){FP.delete(id);DELS[id]=now;saveDels()}
   try{const p=prefsStr(),last=localStorage.getItem("archive-prefs-last");
     if(last===null){localStorage.setItem("archive-prefs-last",p);if(!prefsUpd())localStorage.setItem("archive-prefs-upd","1")}
@@ -1098,13 +1117,19 @@ function mergeRemote(R){const out={added:0,changed:0,removed:0,prefs:false};if(!
   for(const r of R.items){const ru=+r.upd||0,l=loc.get(r.id);
     if(DELS[r.id]&&DELS[r.id]>=ru)continue;
     if(!l){fresh.push(r);continue}
-    if(ru>(+l.upd||0)){const keep={};PF.forEach(f=>{if(l[f]&&!r[f])keep[f]=l[f]});if(Array.isArray(l.photos)&&l.photos.length&&!(Array.isArray(r.photos)&&r.photos.length))keep.photos=l.photos;
-      Object.keys(l).forEach(k=>delete l[k]);Object.assign(l,r,keep);out.changed++}
+    if(ru>(+l.upd||0)||(r.fu&&Object.keys(r.fu).some(k=>(+r.fu[k]||0)>(l.fu?(+l.fu[k]||0):(+l.upd||0))))){
+      /* 칸별로 더 나중에 고친 쪽을 써요 (칸별 시각이 없으면 옷 전체 시각) · 사진은 한쪽에만 있으면 지켜요 */
+      const lu=+l.upd||0,before=JSON.stringify(packItem(l));const fu={...(l.fu||{})};
+      for(const k of new Set([...Object.keys(l),...Object.keys(r)])){if(k==="id"||k==="upd"||k==="fu")continue;
+        if(PF.includes(k)||k==="photos"){const has=v=>Array.isArray(v)?v.length>0:!!v;if(!has(l[k])&&has(r[k]))l[k]=r[k];else if(has(r[k])&&ru>lu)l[k]=r[k];continue}
+        const tl=l.fu?(+l.fu[k]||0):lu,tr=r.fu?(+r.fu[k]||0):ru;/* 칸별 시각을 쓰는 옷은 안 고친 칸을 '오래된 값'으로 봐요 */
+        if(tr>tl){if(k in r)l[k]=r[k];else delete l[k];if(r.fu&&r.fu[k])fu[k]=r.fu[k]}}
+      l.fu=fu;l.upd=Math.max(lu,ru);if(JSON.stringify(packItem(l))!==before||ru>lu)out.changed++}
     else{let fill=false;PF.forEach(f=>{if(!l[f]&&r[f]){l[f]=r[f];fill=true}});if(!(Array.isArray(l.photos)&&l.photos.length)&&Array.isArray(r.photos)&&r.photos.length){l.photos=r.photos;fill=true}if(fill)out.changed++}}
   fresh.sort((a,b)=>(b.upd||0)-(a.upd||0));if(fresh.length){ITEMS.unshift(...fresh);out.added=fresh.length}
   for(let i=ITEMS.length-1;i>=0;i--){const it=ITEMS[i];if(DELS[it.id]&&DELS[it.id]>=(+it.upd||0)){ITEMS.splice(i,1);out.removed++}}
   for(const id of Object.keys(DELS))if(!ITEMS.some(x=>x.id===id)&&!FP.has(id)){}
-  saveDels();FP.clear();ITEMS.forEach(it=>FP.set(it.id,fpOf(it)));
+  saveDels();FP.clear();FPF.clear();ITEMS.forEach(it=>{FP.set(it.id,fpOf(it));FPF.set(it.id,fieldsOf(it))});
   if((+R.prefsUpd||0)>prefsUpd()&&R.prefs){try{const cur=JSON.parse(prefsStr());const np=JSON.stringify({...R.prefs,onboarded:cur.onboarded||R.prefs.onboarded});
     if(np!==prefsStr()){localStorage.setItem("archive-prefs",np);localStorage.setItem("archive-prefs-last",np);localStorage.setItem("archive-prefs-upd",String(R.prefsUpd));out.prefs=true}}catch(e){}}
   mergeBR(R.brands);return out}
@@ -1779,13 +1804,7 @@ let fillBusy=false;
 async function fillPendingItems(){if(!NATIVE||fillBusy)return;const list=ITEMS.filter(x=>x.fillPending);if(!list.length)return;fillBusy=true;let n=0;
   try{for(const it of list){const s=(it.sellers||[]).find(x=>/^https?:/.test(x.url||"")&&!noFetch(x.url));if(!s){it.fillPending=false;continue}
     try{const P=await readProduct(s.url);
-      if(P.name&&(/^링크로 담음/.test(it.name||"")||!it.name))it.name=clean(P.name);
-      if(P.brand&&!it.brand)it.brand=brandTail(P.brand);
-      if(!it.price&&P.price!=null)it.price=fmtPrice(P.price,P.currency);
-      if(!it.photo&&P.images&&P.images[0])it.photo=P.images[0];
-      if(!it.chart&&P.chart)it.chart=P.chart;
-      if(it.catGuess&&typeof CAT_GUESS!=="undefined"){const g=CAT_GUESS.find(([id,re])=>CATS.some(c=>c.id===id)&&re.test(it.name));if(g){it.c=g[0];const sb=g[2].find(([sid,re])=>re.test(it.name));it.s=sb?sb[0]:""}delete it.catGuess}
-      s.shop=s.shop||P.shop||"";
+      fillBlanks(it,P,s);
       await refreshItem(it,true);it.fillPending=false;it.upd=Date.now();n++}catch(e){devLog({k:"fail",host:(()=>{try{return new URL(s.url).hostname}catch(_){return ""}})(),url:s.url,msg:"PC에서 담은 옷 채우기 실패: "+String(e&&e.message||e).slice(0,80)})}
     await new Promise(r=>setTimeout(r,1200))}}
   finally{fillBusy=false}
@@ -1838,10 +1857,11 @@ if(window.ARCHIVE_WEB){
 const readable=it=>(it.sellers||[]).some(x=>/^https?:/.test(x.url||"")&&!noFetch(x.url));
 const stale=(it,ms)=>Math.max(0,...(it.sellers||[]).filter(x=>!noFetch(x.url||"")).map(x=>x.ckAt||0))<Date.now()-ms;
 let autoBusy=false;
-async function autoCheckList(){if(!NATIVE||autoBusy)return;const list=ITEMS.filter(it=>it.kind==="wish"&&readable(it)&&stale(it,3*3600*1000));if(!list.length)return;autoBusy=true;
+/* 옷이 많아져도: 한 번에 오래 안 본 것부터 최대 20개 · 화면은 5개마다 · 저장은 끝에 한 번 */
+async function autoCheckList(){if(!NATIVE||autoBusy)return;const lastOf=it=>Math.max(0,...(it.sellers||[]).map(s=>+s.ckAt||0));const list=ITEMS.filter(it=>it.kind==="wish"&&readable(it)&&stale(it,3*3600*1000)).sort((a,b)=>lastOf(a)-lastOf(b)).slice(0,20);if(!list.length)return;autoBusy=true;
   let bar=$("autoBar");if(!bar){bar=document.createElement("div");bar.id="autoBar";bar.className="autobar";const w=document.querySelector(".priodir-wrap");(w||$("masonry")).before(bar)}
-  for(let i=0;i<list.length;i++){bar.textContent=`재고 확인 중 ${i+1}/${list.length}`;try{await refreshItem(list[i],true);logOdd(list[i])}catch(e){}persistAll();if(typeof renderPins==="function")renderPins();await new Promise(r=>setTimeout(r,1500))}
-  bar.remove();autoBusy=false}
+  try{for(let i=0;i<list.length;i++){bar.textContent=`재고 확인 중 ${i+1}/${list.length}`;try{await refreshItem(list[i],true);logOdd(list[i])}catch(e){}if((i+1)%5===0&&typeof renderPins==="function")renderPins();await new Promise(r=>setTimeout(r,1500))}}
+  finally{bar.remove();autoBusy=false;persistAll();if(typeof renderPins==="function")renderPins()}}
 setTimeout(autoCheckList,4000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)setTimeout(autoCheckList,1500)});
 function injectOdd(){const b=$("dtBody");if(b&&!$("dtOdd"))b.insertAdjacentHTML("beforeend",`<div class="dsec oddsec"><button type="button" id="dtOdd" class="oddbtn">⚠ 이 기록 이상해요</button></div>`)}
 if(typeof openDetail==="function"){const _od0=openDetail;const _od=function(){const r=_od0.apply(this,arguments);injectOdd();return r};openDetail=function(id){const r=_od.apply(this,arguments);const it=ITEMS.find(x=>x.id===id);

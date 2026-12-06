@@ -155,6 +155,9 @@ def run():
         check("인터넷 끊김은 문제함에 안 넣기", net, 0)
         phn = pg.evaluate("""async()=>{const it={id:'phx',kind:'wish',name:'링크로 담음 · iw.test',sellers:[{shop:'iw.test',url:'https://iw.test/shop_all/?idx=113'}]};await window.archiveRefresh(it,true);return [it.name.startsWith('링크로 담음'),it.price]}""")
         check("'링크로 담음' 이름은 재고 확인 때 진짜 이름으로 · 가격도", phn, [False, "₩326,000"])
+        half = pg.evaluate("""async()=>{const it={id:'hf',kind:'wish',c:'top',catGuess:true,fillPending:true,name:'링크로 담음 · iw.test',sellers:[{shop:'',url:'https://iw.test/shop_all/?idx=113'}]};await window.archiveRefresh(it,true);
+          return [/^링크로/.test(it.name),!!it.photo,it.price,it.fillPending,!!it.catGuess,it.c]}""")
+        check("지금 확인: 반쯤 채워진 옷(이름 · 사진 · 가격 · 카테고리 · 채울 것) 한 번에", half, [False, True, "₩326,000", False, False, "bottom"])
         stale = pg.evaluate("""async()=>{const it={id:'st',name:'B01 SLING BAG',kind:'wish',sellers:[{shop:'aulumu',url:'https://t.test/bag',stock:{'B01 URBAN TRANSIT GEAR SLING BAG - PULSE GREEN':'in'}}]};await window.archiveRefresh(it,true);return [!!it.sellers[0].stock,it.sellers[0].whole]}""")
         check("예전에 저장된 이상한 재고 칸 정리", stale, [False, "in"])
         arc = pg.evaluate("""(()=>{const h=pinHTML({id:'ar',kind:'arc',c:'outer',name:'코트',size:'M',sellers:[{shop:'x',url:'https://x.test/1',stock:{S:'in',M:'out',L:'in'}}]});const w=pinHTML({id:'wi',kind:'wish',c:'outer',name:'코트',size:'M',sellers:[{shop:'x',url:'https://x.test/1',stock:{S:'in',M:'out',L:'in'}}]});return [h.includes('pst'),w.includes('pst')]})()""")
@@ -166,6 +169,17 @@ def run():
           window.archiveSync.mergeRemote({app:'archive',items:[{id:'m1',kind:'arc',c:'outer',name:'A2',upd:9},{id:'m2',kind:'arc',c:'outer',name:'B',photo:'idb:k2',upd:5}],dels:{}});
           const r=[ITEMS.find(x=>x.id==='m1').photo.slice(0,10),ITEMS.find(x=>x.id==='m1').name,ITEMS.find(x=>x.id==='m2').photo,pinHTML(ITEMS.find(x=>x.id==='m2')).includes('src="idb:')];ITEMS.length=0;keep.forEach(x=>ITEMS.push(x));return r}""")
         check("사진 동기화: 사진 없는 기록이 덮어도 사진 유지 · 빠진 사진 번호 채우기 · 번호는 그림으로 안 그림", ph, ["data:image", "A2", "idb:k2", False])
+        fm = pg.evaluate("""()=>{const keep=ITEMS.slice();ITEMS.length=0;
+          ITEMS.push({id:'f1',kind:'wish',c:'top',name:'셔츠',memo:'폰 메모',price:'₩1,000',upd:200,fu:{memo:200}});
+          window.archiveSync.mergeRemote({app:'archive',items:[{id:'f1',kind:'wish',c:'top',name:'셔츠',memo:'옛 메모',price:'₩2,000',upd:300,fu:{price:300}}],dels:{}});
+          const x=ITEMS.find(i=>i.id==='f1');const r=[x.memo,x.price,x.upd];
+          ITEMS.length=0;ITEMS.push({id:'f3',kind:'wish',c:'top',name:'셔츠',memo:'폰 메모',price:'₩1,000',upd:400,fu:{memo:400}});
+          window.archiveSync.mergeRemote({app:'archive',items:[{id:'f3',kind:'wish',c:'top',name:'셔츠',price:'₩2,000',upd:300,fu:{price:300}}],dels:{}});
+          {const y=ITEMS.find(i=>i.id==='f3');r.push(y.memo+'/'+y.price)}
+          ITEMS.length=0;ITEMS.push({id:'f2',kind:'wish',c:'top',name:'old',upd:100});
+          window.archiveSync.mergeRemote({app:'archive',items:[{id:'f2',kind:'wish',c:'top',name:'new',upd:150}],dels:{}});r.push(ITEMS.find(i=>i.id==='f2').name);
+          ITEMS.length=0;keep.forEach(i=>ITEMS.push(i));return r}""")
+        check("동기화 칸별 합치기: 폰 메모 + PC 가격 둘 다 살아남음 · 칸 시각 없으면 예전처럼", fm, ["폰 메모", "₩2,000", 300, "폰 메모/₩2,000", "new"])
         cut = pg.evaluate("""async()=>{const mk=(noisy)=>{const c=document.createElement('canvas');c.width=300;c.height=400;const x=c.getContext('2d');x.fillStyle='#f2f2f0';x.fillRect(0,0,300,400);
             if(noisy)for(let i=0;i<4000;i++){x.fillStyle=`hsl(${Math.random()*360},60%,50%)`;x.fillRect(Math.random()*300,Math.random()*400,6,6)}
             x.fillStyle='#3a2f25';x.fillRect(80,90,140,220);return c.toDataURL()};
