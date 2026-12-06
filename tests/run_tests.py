@@ -194,6 +194,14 @@ def run():
           const load=u=>new Promise(ok=>{const i=new Image();i.onload=()=>ok(i);i.src=u});const out=window.archiveCutout.cutoutFrom(await load(c.toDataURL()));if(!out)return 'fallback';
           const i=await load(out);const k=document.createElement('canvas');k.width=i.naturalWidth;k.height=i.naturalHeight;const kx=k.getContext('2d');kx.drawImage(i,0,0);const d=kx.getImageData(0,0,k.width,k.height).data;let op=0;for(let q=3;q<d.length;q+=4)if(d[q]>0)op++;return op>70000}""")
         check("옷만 보기: 흰 털 · 흰 원단(결 있음)은 배경으로 안 지움", fur, True)
+        nz = {}
+        for kind in ["white", "gray"]:
+            nz[kind] = pg.evaluate("""async(kind)=>{const c=document.createElement('canvas');c.width=500;c.height=500;const x=c.getContext('2d');
+              const im=x.createImageData(500,500);let s=11;const rnd=()=>{s=(s*16807)%2147483647;return s/2147483647};
+              for(let y=0;y<500;y++)for(let X=0;X<500;X++){const k=(y*500+X)*4;let v=kind==='gray'?(222-y*0.05-Math.abs(X-250)*0.03):248;v+=(rnd()-0.5)*12;im.data[k]=v;im.data[k+1]=v;im.data[k+2]=v-2;im.data[k+3]=255}
+              x.putImageData(im,0,0);x.fillStyle='rgb(30,30,32)';x.beginPath();x.ellipse(250,300,170,90,0,0,Math.PI*2);x.fill();
+              const load=u=>new Promise(ok=>{const i=new Image();i.onload=()=>ok(i);i.src=u});return !!window.archiveCutout.cutoutFrom(await load(c.toDataURL()))}""", kind)
+        check("옷만 보기: 잡티 있는 흰 배경 · 그라데이션 회색 배경도 지움", [nz["white"], nz["gray"]], [True, True])
         check("이름으로 카테고리 자동 선택", cats, ["outer/coat", "outer/jacket", "bottom/denim", "top/tee", "shoes/boots", "acc/hat"])
         check("비긴202 '1size(예약발송)'", pg.evaluate(f"['1size(12월10일 예약발송)','2사이즈','SIZE 3'].map({A}.sizeKey)"), ["1", "2", "3"])
         txt = "<p>사이즈<br>-1사이즈 : 허리 37.5cm / 밑위 33.5cm / 허벅지 33cm / 밑단 29cm / 총장<br>107cm<br>-2사이즈 : 허리 39.5cm / 밑위 34cm / 허벅지 34cm / 밑단 30cm / 총장<br>108cm</p><p>모델 정보<br>-Height 178cm / Bust 86cm / Waist 66cm / 2사이즈</p>"
@@ -357,6 +365,12 @@ def run():
         pg.set_input_files("#shotFile", _png.name); pg.wait_for_timeout(800)
         sp = pg.evaluate("()=>[!!document.getElementById('shotPick'),$('photo').classList.contains('has'),$('fetchStatus').textContent.includes('사진을 넣었어요')]")
         check("기록 화면: 사진 · 캡처로 담기 버튼 → 사진 들어감", sp, [True, True, True])
+        pg.close()
+
+        pg = b.new_page()
+        pg.goto(INDEX); pg.wait_for_timeout(800)
+        sl = pg.evaluate("""()=>[window.archiveSizeless({'B01 URBAN TRANSIT GEAR SLING BAG - PULSE GREEN':'in','B02 URBAN SLING - BLACK':'out'}),window.archiveSizeless({'S':'in','M':'out'}),window.archiveSizeless({'B01 URBAN TRANSIT GEAR SLING BAG - PULSE GREEN':'out'})]""")
+        check("가방처럼 사이즈 없는 상품: 상품 이름 재고 → 전체 재고", sl, ["in", None, "out"])
         pg.close()
 
         # ---- 보안: javascript: 같은 주소는 링크로 안 만들어요 ----

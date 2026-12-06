@@ -310,6 +310,7 @@ html.pcmode .app .masonry.ranked[data-cols="4"]{grid-template-columns:repeat(aut
 .acctme small.ok{color:#2e7d4f!important}
 .repick{display:block;width:100%;margin:8px 0 2px;padding:10px;border-radius:12px;border:1px dashed var(--line,#cfc6b0);background:transparent;color:var(--indigo);font:inherit;font-size:13px}
 .repk{display:block;width:100%;margin-bottom:8px;padding:12px;border-radius:12px;border:1px solid var(--line,#cfc6b0);background:var(--paper);color:var(--indigo);font:inherit;font-size:14px}
+.ph2{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;line-height:1.2;padding:0 10px;word-break:break-all}.ph2 small{font-size:.48em;opacity:.65;letter-spacing:.04em}
 .pendph span{display:block;text-align:center;padding:0 12px}.pendph i{display:block;font-style:normal;font-size:22px;margin-bottom:6px}.pendph b{display:block;font-size:15px;letter-spacing:.02em;word-break:break-all}.pendph small{display:block;font-size:11px;opacity:.65;margin-top:10px;line-height:1.5;letter-spacing:0}
 .pgal{margin-top:10px;color:var(--indigo);background:var(--paper);border-radius:14px;padding:12px;box-shadow:0 1px 0 #ddd5c1}
 .pgh{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:10px}
@@ -1583,11 +1584,16 @@ function myCols(it){
   return{names:[],approx:false};
 }
 function mineIdx(cols,c,unit){return myCols({c,chart:{cols,rows:[],unit}}).names.map(n=>cols.indexOf(n))}
+/* 사진 없는 칸 글자: '링크로 담음' 옷은 두 줄(링크로 담음 / 브랜드 · 스토어 이름) */
+function phLabel(it,n){const nm=String(it.name||"");if(!/^링크로 담음/.test(nm)||it.fillPending)return escH((it.brand||nm).slice(0,n));
+  const u=((it.sellers||[]).find(s=>s.url)||{}).url||"";let who=it.brand||"";
+  if(!who)try{const x=new URL(u),h=x.hostname.replace(/^(www|m)\./,"");const seg=(x.pathname.split("/")[1]||"");who=/^(store\.kakao\.com|smartstore\.naver\.com|brand\.naver\.com)$/.test(h)&&/^[a-z0-9][a-z0-9_-]{1,40}$/i.test(seg)?seg:h.split(".")[0]}catch(e){}
+  return `<span class="ph2"><small>링크로 담음</small>${escH((who||nm.replace(/^링크로 담음\s*·\s*/,"")).slice(0,18))}</span>`}
 function pinHTML(it){
   const wish=it.kind==="wish";
   const _mto=(it.sellers||[]).length&&(it.sellers||[]).some(s=>s.mto)&&(it.sellers||[]).every(s=>s.mto||!(s.stock&&Object.keys(s.stock).length));const badge=(wish?`<div class="badge">WISH · ${prioNum(it.priority)}순위</div>`:"");
   const ph=it.photo&&!String(it.photo).startsWith("idb:")?(it.cut&&!it.noCut&&!String(it.cut).startsWith("idb:")&&cutOn()?`<div class="ph cutph" style="aspect-ratio:${it.ar||"4/5"}"><img loading="lazy" decoding="async" src="${escH(it.cut)}" alt="${escH(it.name)}">${badge}</div>`:`<div class="ph" style="aspect-ratio:${it.ar||"4/5"}"><img loading="lazy" decoding="async" src="${escH(it.photo)}" alt="${escH(it.name)}">${badge}</div>`)
-    :it.fillPending?`<div class="ph bagph pendph"><span><i>🔗</i><b>${escH((()=>{const u=((it.sellers||[])[0]||{}).url||"";try{return new URL(u).hostname.replace(/^(www|m)\./,"").split(".")[0]}catch(e){return "링크"}})())}</b><small>${window.ARCHIVE_NATIVE&&!window.ARCHIVE_WEB?"PC에서 담은 링크<br>정보 가져오는 중…":"사진 대기 중<br>폰 앱 열면 완성"}</small></span>${badge}</div>`:`<div class="ph bagph">${escH((it.brand||it.name).slice(0,10))}${badge}</div>`;
+    :it.fillPending?`<div class="ph bagph pendph"><span><i>🔗</i><b>${escH((()=>{if(it.brand)return it.brand;const u=((it.sellers||[])[0]||{}).url||"";try{const x=new URL(u),h=x.hostname.replace(/^(www|m)\./,"");const seg=(x.pathname.split("/")[1]||"");return /^(store\.kakao\.com|smartstore\.naver\.com|brand\.naver\.com)$/.test(h)&&/^[a-z0-9][a-z0-9_-]{1,40}$/i.test(seg)?seg:h.split(".")[0]}catch(e){return "링크"}})())}</b><small>${window.ARCHIVE_NATIVE&&!window.ARCHIVE_WEB?"PC에서 담은 링크<br>정보 가져오는 중…":"사진 대기 중<br>폰 앱 열면 완성"}</small></span>${badge}</div>`:`<div class="ph bagph">${phLabel(it,10)}${badge}</div>`;
   const sub=[catLabel(it.c,it.s),it.size,wish?"위시":""].filter(Boolean).map(escH).join(" · ");
   let stk="";const _off=(it.sellers||[]).filter(s=>window.archiveIsOfficial&&window.archiveIsOfficial(it,s));const _src=_off.some(s=>s.mto||(s.stock&&Object.keys(s.stock).length))?_off:(it.sellers||[]);if(_src.length&&_src.every(s=>s.mto||!(s.stock&&Object.keys(s.stock).length))&&_src.some(s=>s.mto)){const cl=_src.filter(s=>s.mto).every(s=>s.closed);stk=`<em class="pst mto ${cl?"out":""}">${cl?"주문 마감":"✂ 주문 제작 가능"}</em>`}else{const sl=_src.filter(s=>s.stock&&Object.keys(s.stock).length);if(sl.length){const my=myCols(it).names[0]||"";const order=[];sl.forEach(s=>Object.keys(s.stock).forEach(k=>{if(!order.includes(k))order.push(k)}));
     const ins=order.filter(k=>sl.some(s=>s.stock[k]==="in"));
@@ -1627,7 +1633,7 @@ function openDetail(id){
       ${s.stock?`<div class="stk">${Object.entries(s.stock).map(([sz,v])=>`<span class="sz ${v}${myNames.includes(sz)?" mine":""}" data-col="${escH(sz)}" title="${stLabel[v]}">${escH(sz)}<i>${v==="in"?"✓":v==="out"?"품절":"?"}</i></span>`).join("")}</div>
       <p class="stw">${s.warn?escH(s.warn)+" · ":""}${escH(s.checked||"")} 확인</p>`:""}${s.mto?`<p class="stw"><em class="mto-b">주문 제작</em> 재고 대신 주문 가능 여부로 봐요${s.closed?" · <b>지금 주문 마감</b>":""} <button type="button" class="mto-x" data-mto="${escH(s.url)}">해제</button></p>`:(!s.stock||!Object.keys(s.stock).length)?`<p class="stw"><button type="button" class="mto-x" data-mto="${escH(s.url)}">주문 제작으로 표시</button></p>`:""}</div>`).join("")}</div>${myNames.length&&(it.sellers||[]).some(s=>s.stock)?`<p class="mylegend"><b class="myk">□</b> 내 사이즈 (${escH(myNames.join(", "))})</p>`:""}</div>`:"";
   const rcpt=it.receipt&&!String(it.receipt).startsWith("idb:")?`<div class="dsec"><h3>주문 내역 캡처</h3><a class="rcpt" href="${escH(it.receipt)}" target="_blank" rel="noopener"><img loading="lazy" src="${escH(it.receipt)}" alt="주문 내역 캡처"></a><p class="stw">쇼핑몰 주문 기록이 사라져도 이 캡처가 남아요 · 내 기록에만 저장돼요</p></div>`:"";
-  $("dtBody").innerHTML=`${(typeof galleryHTML==="function"&&galleryHTML(it))||`<div class="dphoto">${it.photo&&!String(it.photo).startsWith("idb:")?`<img src="${escH(it.photo)}" alt="${escH(it.name)}">`:`<div class="none">${escH((it.brand||it.name).slice(0,12))}</div>`}</div>`}
+  $("dtBody").innerHTML=`${(typeof galleryHTML==="function"&&galleryHTML(it))||`<div class="dphoto">${it.photo&&!String(it.photo).startsWith("idb:")?`<img src="${escH(it.photo)}" alt="${escH(it.name)}">`:`<div class="none">${phLabel(it,12)}</div>`}</div>`}
     <div class="dhead"><span class="dtag${wish?" wish":""}">${wish?"WISH":"ARCHIVE"}</span><h1>${escH(it.name)}</h1>${it.brand?`<div class="brand">${escH(it.brand)}</div>`:""}
       ${it.price?`<div class="dprice"><button type="button" class="dcur" id="dtCur" aria-label="화폐 바꾸기">${escH(it.price)} <i>⇄</i></button><small>${wish?"예상 가격":"정가"}</small></div>`:""}</div>
     <div class="dsec"><h3>정보</h3><dl class="dlist" style="margin:0">${rows.map(r=>`<div><dt>${r[0]}</dt><dd>${escH(r[1])}</dd></div>`).join("")}${colorRow}</dl></div>

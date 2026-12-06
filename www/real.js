@@ -239,6 +239,10 @@ async function shopifyData(url,html){if(!/cdn\.shopify\.com|Shopify\.theme|shopi
     (j.variants||[]).forEach(v=>{const opts=[v.option1,v.option2,v.option3].filter(Boolean);const sz=opts.find(isSz);const col=opts.filter(o=>o!==sz).join(" / ");if(!sz||!col)return;const k=sizeKey(sz);(by[col]=by[col]||{})[k]=by[col][k]==="in"?"in":(v.available?"in":"out")});
     return {name:j.title,brand:j.vendor,price:j.price!=null?j.price/dec:null,currency:cur,images:(j.images||[]).map(s=>absUrl(s,url)),stock:Object.keys(st).length?st:null,by:Object.keys(by).length>=2?by:null}}catch(e){return null}}
 
+/* 옵션 이름이 사이즈가 아니라 상품 이름 · 모델명인 재고(가방 등) → 전체 재고 "in"/"out" · 사이즈 재고면 null
+   (폰 배경 재고 확인도 같은 기준 · 얼리뮤 가방처럼 상품 이름이 사이즈 자리에 들어가지 않게) */
+function sizelessWhole(stock){const ks=Object.keys(stock||{});if(!ks.length)return null;const sizeLike=k=>/^(XX?S|XX?L|XXXL|[2-4]XL|[SML]|FREE|F|ONE ?SIZE|O\/S|\d{1,3}(\.\d)?|US ?\d+(\.5)?|EU ?\d+|UK ?\d+(\.5)?|JP ?\d+)$/i.test(sizeKey(k));
+  if(ks.every(k=>!sizeLike(k))&&ks.some(k=>k.length>8||/\s.*\s/.test(k)))return ks.some(k=>stock[k]==="in")?"in":"out";return null}
 async function readProduct(url){
   const html=await getText(url);const doc=new DOMParser().parseFromString(html,"text/html");
   const P={url,name:"",brand:"",price:null,currency:"",images:[],stock:null,chart:null,shop:"",src:[]};
@@ -268,8 +272,7 @@ async function readProduct(url){
   if(!P.stock){const os=optionStock(doc);if(os){P.stock=os;P.src.push("옵션 품절 표시")}}
   if(!P.stock){const ss=scriptStock(html);if(ss){P.stock=ss;P.src.push("페이지 상품 데이터")}}
   /* 옵션이 사이즈가 아니라 상품 이름 · 모델명인 경우(가방 등): 사이즈 재고 대신 '전체 재고'로 */
-  if(P.stock){const ks=Object.keys(P.stock);const sizeLike=k=>/^(XX?S|XX?L|XXXL|[SML]|FREE|F|ONE ?SIZE|O\/S|\d{1,3}(\.\d)?|US ?\d+(\.5)?|EU ?\d+|UK ?\d+(\.5)?|JP ?\d+)$/i.test(k);
-    if(ks.length&&ks.every(k=>!sizeLike(k))&&ks.some(k=>k.length>8||/\s.*\s/.test(k))){P.whole=ks.some(k=>P.stock[k]==="in")?"in":"out";delete P.stock;P.src.push("사이즈 없는 상품")}}
+  if(P.stock){const sw=sizelessWhole(P.stock);if(sw){P.whole=sw;delete P.stock;P.src.push("사이즈 없는 상품")}}
   /* 주문 제작(커스텀 · 오더메이드): 재고 개념이 없는 상품 */
   try{const d2=doc.cloneNode(true);d2.querySelectorAll("script,style,noscript,footer,header,nav").forEach(n=>n.remove());const bt=clean(d2.body?d2.body.textContent:"");
     if(!P.stock&&/주문\s*(과|후|시|즉시|하시면|이\s*들어오면)?\s*(동시에|바로)?\s*제작(?!\s*(은|이)?\s*(불가|안\s*돼|안\s*됩|하지\s*않))|주문\s*제작(?!\s*(은|이)?\s*(불가|안\s*돼|안\s*됩|하지\s*않))|제작(이|에)?\s*(되며|됩니다|들어가|기간|소요)|\d+\s*(주|일|영업일)\s*(정도|가량|이상)?\s*(소요|걸립)|커스텀\s*(오더|제작|부츠|슈즈)?|오더\s*메이드|수\s*제작|비스포크|made[\s-]*to[\s-]*order|bespoke|custom\s*order|\bMTO\b/i.test(bt+" "+P.name)){P.mto=true;P.src.push("주문 제작")}
@@ -1227,6 +1230,19 @@ async function resolvePhotos(remote,interactive){let got=0,miss=0,fixed=0;const 
       cache.set(k,d||null)}
     if(d){photoKey.set(d,k);if(i==null)it[f]=d;else it.photos[i]=d;fixed++}else miss++}
   return {got,miss,fixed}}
+/* 드라이브의 안 쓰는 사진 파일 정리 (배경을 다시 만들거나 사진을 바꾸면 예전 파일이 남아요)
+   폰에서만 · 하루 한 번 · 만든 지 3일 넘었고 어떤 기록도 안 쓰는 파일만 · 한 번에 최대 60개 */
+function usedPhotoKeys(){const used=new Set();for(const it of ITEMS)for(const [,,v] of refsIn(it)){if(v.startsWith("idb:"))used.add(v.slice(4));else if(v.startsWith("data:"))used.add(photoKey.get(v)||hashStr(v))}return used}
+async function cleanupDrivePhotos(){if(!NATIVE||!G.on)return 0;let last=0;try{last=+localStorage.getItem("archive-photo-gc")||0}catch(e){}if(Date.now()-last<864e5)return 0;
+  try{localStorage.setItem("archive-photo-gc",String(Date.now()))}catch(e){}
+  const used=usedPhotoKeys();if(!used.size)return 0;let del=0,tok="";const old=Date.now()-3*864e5;
+  for(let pg=0;pg<20&&del<60;pg++){const q=encodeURIComponent(`name contains '${PHOTO_PREFIX}'`);
+    const r=await drive(`drive/v3/files?spaces=appDataFolder&q=${q}&fields=nextPageToken,files(id,name,createdTime)&pageSize=1000${tok?"&pageToken="+encodeURIComponent(tok):""}`,{},false);const j=await r.json();
+    for(const f of (j.files||[])){const m=/^p_(.+)\.txt$/.exec(f.name||"");if(!m||used.has(m[1]))continue;if(!(Date.parse(f.createdTime||"")<old))continue;
+      try{await drive(`drive/v3/files/${f.id}`,{method:"DELETE"},false);del++}catch(e){}if(del>=60)break}
+    if(!j.nextPageToken)break;tok=j.nextPageToken}
+  if(del)devLog({k:"ok",host:"동기화",msg:`안 쓰는 사진 파일 ${del}개 정리`});return del}
+setTimeout(()=>{cleanupDrivePhotos().catch(()=>{})},90000);
 async function uploadPhotos(remote,interactive){let up=0;const seen=new Set();
   for(const it of ITEMS)for(const [,,v0] of refsIn(it)){let v=v0;
     if(v.startsWith("idb:")){const k0=v.slice(4);if(remote.has(k0)||seen.has(k0))continue;const d=await getOne("photos",k0).catch(()=>null);if(!d||!d.startsWith("data:"))continue;v=d;photoKey.set(d,k0)}
@@ -1278,7 +1294,7 @@ async function pushWatch(){if(!NTP||!NTP.setWatch)return;try{const j=JSON.string
 async function pullWatch(){if(!NTP||!NTP.pullAlerts)return;let r;try{r=await NTP.pullAlerts()}catch(e){return}
   let ups=[];try{ups=JSON.parse(r.updates||"[]")}catch(e){}let changed=false;
   for(const u of ups){const it=ITEMS.find(x=>x.id===u.id);if(!it)continue;const s=(it.sellers||[]).find(x=>x.url===u.url);if(!s)continue;
-    if(u.stock){s.stock=u.stock;changed=true}if(u.price){s.price=u.price;changed=true}s.checked=stamp();s.ckAt=Date.now()}
+    if(u.stock){const sw=sizelessWhole(u.stock);if(sw){delete s.stock;delete s.stockBy;s.whole=sw;s.warn=sw==="out"?"품절로 표시돼요":""}else s.stock=u.stock;changed=true}if(u.price){s.price=u.price;changed=true}s.checked=stamp();s.ckAt=Date.now()}
   if(changed){persistAll();if(typeof renderPins==="function")renderPins()}
   if(r.open){const it=ITEMS.find(x=>x.id===r.open);if(it)setTimeout(()=>openDetail(it.id),300)}
   if(r.openUpdate)setTimeout(async()=>{window.__lastUpdCheck=Date.now();const ok=await checkUpdate(false);if(!ok)toast(`최신 버전이에요 · v${window.ARCHIVE_VERSION}`)},300);
@@ -1533,6 +1549,8 @@ async function chartForItem(it,say,why){say=say||(()=>{});why=why||[];const st=s
   const shoeLike=it.c==="shoes"||SHOE_RE.test(it.name||"")||/^\d{3}$/.test(String(it.size||"").trim());
   if(shoeLike&&typeof SIZE!=="undefined"){const K=SIZE.shoes.rows.KR;let i=K.indexOf(String(parseInt(it.size)||""));const a=i>=0?Math.max(0,i-3):2,b=Math.min(K.length,a+7);
     gen=shoeChart(K.slice(a,b));if(gen)return {chart:gen,how:"일반 신발 환산표"+(why.length?" ("+why[0]+")":""),gen:true}}
+  /* 주문 제작 상품인데 사이즈 옵션도 없으면(기장 맞춤 등) 사이즈표가 원래 없는 거라 문제로 안 남겨요 */
+  if((it.sellers||[]).some(x=>x.mto)&&![...stockKeys].length)return null;
   {const ls=(it.sellers||[]).map(x=>x.url).filter(u=>/^https?:/.test(u||""));const u=ls.find(x=>!noFetch(x))||ls[0]||"";let h="";try{h=new URL(u).hostname}catch(e){}
     devLog({k:"fail",host:h,url:u,msg:"사이즈표 못 가져옴"+(why.length?": "+why.join(" / "):"")+" · "+String(it.name||"").slice(0,30)})}
   return null}
@@ -1802,24 +1820,33 @@ function cutoutFrom(img){const MAX=640;let w=img.naturalWidth,h=img.naturalHeigh
   const border=[];for(let x=0;x<w;x++){border.push(x,(h-1)*w+x)}for(let y=0;y<h;y++){border.push(y*w,y*w+w-1)}
   const med=k=>{const a=border.map(i=>d[i*4+k]).sort((p,q)=>p-q);return a[a.length>>1]};const bg=[med(0),med(1),med(2)];
   const dist=i=>Math.abs(d[i*4]-bg[0])+Math.abs(d[i*4+1]-bg[1])+Math.abs(d[i*4+2]-bg[2]);
-  /* 결(텍스처) 검사: 스튜디오 배경은 매끈하고, 흰 털 · 니트 · 흰 원단은 결이 있어요 → 결이 있는 흰색은 옷으로 남겨요 */
-  const gr=i=>{const x=i%w;let g=0;const a=i*4;if(x<w-1){const b=a+4;g=Math.max(g,Math.abs(d[a]-d[b])+Math.abs(d[a+1]-d[b+1])+Math.abs(d[a+2]-d[b+2]))}if(x>0){const b=a-4;g=Math.max(g,Math.abs(d[a]-d[b])+Math.abs(d[a+1]-d[b+1])+Math.abs(d[a+2]-d[b+2]))}if(i+w<N){const b=a+w*4;g=Math.max(g,Math.abs(d[a]-d[b])+Math.abs(d[a+1]-d[b+1])+Math.abs(d[a+2]-d[b+2]))}if(i>=w){const b=a-w*4;g=Math.max(g,Math.abs(d[a]-d[b])+Math.abs(d[a+1]-d[b+1])+Math.abs(d[a+2]-d[b+2]))}return g};
-  const isBg=i=>{const dd=dist(i);return dd<18||(dd<48&&gr(i)<14)};
-  const TOL=48;let near=0;for(const i of border)if(dist(i)<TOL)near++;if(near/border.length<0.88)return null; /* 배경이 고르지 않으면 그대로 */
-  const mask=new Uint8Array(N),st=new Int32Array(N);let sp=0;for(const i of border)if(!mask[i]&&isBg(i)){mask[i]=1;st[sp++]=i}
-  while(sp){const i=st[--sp],x=i%w;const nb=[x>0?i-1:-1,x<w-1?i+1:-1,i-w,i+w];for(const j of nb)if(j>=0&&j<N&&!mask[j]&&isBg(j)){mask[j]=1;st[sp++]=j}}
+  /* 결(텍스처) 검사: 스튜디오 배경은 매끈하고, 흰 털 · 니트 · 흰 원단은 결이 있어요 → 결이 있는 흰색은 옷으로 남겨요
+     사진 압축 잡티(점 하나하나)는 결로 안 봐요: 주변 5×5 평균으로 봐요 */
+  const TM=(()=>{const Y=new Float32Array(N);for(let i=0;i<N;i++)Y[i]=(d[i*4]+d[i*4+1]+d[i*4+2])/3;
+    const box=(A,r)=>{const H=new Float32Array(N),O=new Float32Array(N);for(let y=0;y<h;y++){let acc=0;for(let x=-r;x<=r;x++)acc+=A[y*w+Math.min(w-1,Math.max(0,x))];for(let x=0;x<w;x++){H[y*w+x]=acc/(2*r+1);acc+=A[y*w+Math.min(w-1,x+r+1)]-A[y*w+Math.max(0,x-r)]}}
+      for(let x=0;x<w;x++){let acc=0;for(let y=-r;y<=r;y++)acc+=H[Math.min(h-1,Math.max(0,y))*w+x];for(let y=0;y<h;y++){O[y*w+x]=acc/(2*r+1);acc+=H[Math.min(h-1,y+r+1)*w+x]-H[Math.max(0,y-r)*w+x]}}return O};
+    const M=box(Y,1),A=new Float32Array(N);for(let i=0;i<N;i++)A[i]=Math.abs(Y[i]-M[i]);return {T:box(A,2),M}})();
+  const T=TM.T,MY=TM.M;const smooth=i=>T[i]<3.6;
+  const isBg=i=>{const dd=dist(i);return dd<18||(dd<48&&smooth(i))};
+  /* 조명 때문에 배경이 위아래로 조금씩 어두워져도(그라데이션) 옆 칸과 거의 같고 매끈하면 배경으로 이어가요 */
+  const near2=(i,j)=>Math.abs(MY[i]-MY[j])*3; /* 잡티를 고른 밝기로 비교 */
+  const lowC=i=>Math.max(d[i*4],d[i*4+1],d[i*4+2])-Math.min(d[i*4],d[i*4+1],d[i*4+2])<28;
+  const grow=(i,j)=>isBg(j)||(smooth(j)&&lowC(j)&&dist(j)<110&&near2(i,j)<12);
+  const TOL=48;let near=0;for(const i of border)if(dist(i)<TOL||(smooth(i)&&lowC(i)&&dist(i)<110))near++;if(near/border.length<0.88){window.__cutWhy="border "+(near/border.length).toFixed(2);return null} /* 배경이 고르지 않으면 그대로 */
+  const mask=new Uint8Array(N),st=new Int32Array(N);let sp=0;for(const i of border)if(!mask[i]&&(isBg(i)||(smooth(i)&&lowC(i)&&dist(i)<110))){mask[i]=1;st[sp++]=i}
+  while(sp){const i=st[--sp],x=i%w;const nb=[x>0?i-1:-1,x<w-1?i+1:-1,i-w,i+w];for(const j of nb)if(j>=0&&j<N&&!mask[j]&&grow(i,j)){mask[j]=1;st[sp++]=j}}
   /* 바닥 그림자(배경보다 조금 어두운 회색)도 배경에 붙어 있으면 지워요 · 색이 있거나 진한 부분(옷)은 남겨요 */
-  {const bl=(bg[0]+bg[1]+bg[2])/3;if(bl>150){const sh=i=>{const r=d[i*4],g=d[i*4+1],b=d[i*4+2];const l=(r+g+b)/3;return Math.max(r,g,b)-Math.min(r,g,b)<20&&l>bl-75&&l<=bl+10&&gr(i)<12};/* 그림자는 매끈해요 · 결이 있는 회색 · 흰색은 옷 */
+  {const bl=(bg[0]+bg[1]+bg[2])/3;if(bl>150){const sh=i=>{const r=d[i*4],g=d[i*4+1],b=d[i*4+2];const l=(r+g+b)/3;return Math.max(r,g,b)-Math.min(r,g,b)<20&&l>bl-75&&l<=bl+10&&smooth(i)};/* 그림자는 매끈해요 · 결이 있는 회색 · 흰색은 옷 */
     for(let i=0;i<N;i++)if(mask[i])st[sp++]=i;
     while(sp){const i=st[--sp],x=i%w;const nb=[x>0?i-1:-1,x<w-1?i+1:-1,i-w,i+w];for(const j of nb)if(j>=0&&j<N&&!mask[j]&&sh(j)){mask[j]=1;st[sp++]=j}}}}
   /* 품질 검사: 옷 조각이 자잘하게 흩어지면(흰 털 · 흰 원단이 먹힌 경우) 원래 사진 그대로, 몇 개 안 되는 점은 지워요 */
   {const lab=new Int32Array(N).fill(-1),sizes=[];let big=0;
     for(let i=0;i<N;i++)if(!mask[i]&&lab[i]<0){const id=sizes.length;let n=0;lab[i]=id;st[sp++]=i;while(sp){const k=st[--sp];n++;const x=k%w;const nb=[x>0?k-1:-1,x<w-1?k+1:-1,k-w,k+w];for(const j of nb)if(j>=0&&j<N&&!mask[j]&&lab[j]<0){lab[j]=id;st[sp++]=j}}sizes.push(n);if(n>big)big=n}
     const tiny=sizes.map((n,id)=>[n,id]).filter(([n])=>n<big*0.02);const tinyArea=tiny.reduce((a,[n])=>a+n,0);
-    if(tiny.length>12||tinyArea>big*0.03)return null;
+    if(tinyArea>big*0.08){window.__cutWhy="frag "+tiny.length+" "+tinyArea+" "+big;return null} /* 옷이 여러 조각으로 크게 갈라졌을 때만 포기 · 잡티 점은 아래에서 지워요 */
     if(tiny.length){const kill=new Set(tiny.map(([,id])=>id));for(let i=0;i<N;i++)if(!mask[i]&&kill.has(lab[i]))mask[i]=1}}
   let fg=0,x0=w,y0=h,x1=0,y1=0;for(let i=0;i<N;i++)if(!mask[i]){fg++;const x=i%w,y=(i/w)|0;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
-  if(fg<N*0.04||fg>N*0.96)return null;
+  if(fg<N*0.04||fg>N*0.96){window.__cutWhy="fg "+fg/N;return null}
   for(let i=0;i<N;i++){if(mask[i]){d[i*4+3]=0;continue}const x=i%w;const edge=(x>0&&mask[i-1])||(x<w-1&&mask[i+1])||(i>=w&&mask[i-w])||(i<N-w&&mask[i+w]);if(edge)d[i*4+3]=150}
   cx.putImageData(id,0,0);const m=Math.round(Math.max(x1-x0,y1-y0)*0.04);x0=Math.max(0,x0-m);y0=Math.max(0,y0-m);x1=Math.min(w-1,x1+m);y1=Math.min(h-1,y1+m);
   const out=document.createElement("canvas");out.width=x1-x0+1;out.height=y1-y0+1;out.getContext("2d").drawImage(cv,x0,y0,out.width,out.height,0,0,out.width,out.height);
@@ -1827,7 +1854,7 @@ function cutoutFrom(img){const MAX=640;let w=img.naturalWidth,h=img.naturalHeigh
 async function photoData(u){if(!u)return null;if(u.startsWith("data:"))return u;if(u.startsWith("idb:"))return null;if(!NATIVE)return null;try{return await blobToDataURL(await getImageBlob(u))}catch(e){return null}}
 let cutBusy=false;
 async function makeCutouts(){if(cutBusy)return;cutBusy=true;let n=0;
-  try{for(const it of ITEMS){const src=it.photo;if(!src||String(src).startsWith("idb:"))continue;const sig="c2:"+hashStr(String(src).slice(0,200)+String(src).length);
+  try{for(const it of ITEMS){const src=it.photo;if(!src||String(src).startsWith("idb:"))continue;const sig="c3:"+hashStr(String(src).slice(0,200)+String(src).length);
       if(it.cutOf===sig)continue;if(!NATIVE&&!String(src).startsWith("data:"))continue;
       const data=await photoData(src);if(!data)continue;
       const img=await new Promise(ok=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>ok(null);i.src=data});if(!img)continue;
@@ -1907,7 +1934,10 @@ if(typeof openDetail==="function"){const _od0=openDetail;const _od=function(){co
   if(NATIVE&&it&&readable(it)&&stale(it,3600*1000)&&!autoBusy&&!openDetail.busy){openDetail.busy=true;const st=$("stRefresh");if(st)st.textContent="확인 중…";
     refreshItem(it,true).then(()=>{logOdd(it);persistAll();if(dtId===id)_od(id);if(typeof renderPins==="function")renderPins()}).catch(()=>{}).finally(()=>{openDetail.busy=false})}return r};window.openDetail=openDetail}
 /* 의심스러운 것 기록 (실패는 아니지만 이상해 보이는 것) */
-function logOdd(it){try{const host=(()=>{const s=(it.sellers||[]).find(x=>!noFetch(x.url||""));try{return s?new URL(s.url).hostname:""}catch(e){return ""}})();const w=[];
+window.archiveSizeless=sizelessWhole;
+/* 예전에 저장된 '상품 이름이 사이즈 자리에' 재고도 열 때 한 번 정리 */
+setTimeout(()=>{let n=0;for(const it of ITEMS)for(const x of (it.sellers||[]))if(x.stock){const sw=sizelessWhole(x.stock);if(sw){delete x.stock;delete x.stockBy;x.whole=sw;n++}}if(n){persistAll();if(typeof renderPins==="function")renderPins()}},2500);
+function logOdd(it){try{(it.sellers||[]).forEach(x=>{if(x.stock){const sw=sizelessWhole(x.stock);if(sw){delete x.stock;delete x.stockBy;x.whole=sw}}});const host=(()=>{const s=(it.sellers||[]).find(x=>!noFetch(x.url||""));try{return s?new URL(s.url).hostname:""}catch(e){return ""}})();const w=[];
   if(/\d(?:\.\d)?\s*[만천]\s*$/.test(it.name||"")||String(it.name||"").replace(/[^가-힣A-Za-z]/g,"").length<3)w.push("이름이 이상해요: "+it.name);
   if(it.kind==="wish"&&/^[$¥€£]/.test(it.price||"")&&/[가-힣]/.test(it.brand||""))w.push("국내 브랜드인데 가격이 "+it.price);
   for(const x of (it.sellers||[]))for(const k0 of Object.keys(x.stock||{})){const k=sizeKey(k0);if(!/^(XX?S|XX?L|XXXL|[SML]|FREE|F|ONE ?SIZE|\d{1,3}(\.\d)?|US ?\d+(\.5)?)$/i.test(k)){w.push("사이즈 이름이 이상해요: "+k0);break}}
@@ -1961,7 +1991,7 @@ async function photoDiag(){const dev=NATIVE?"폰":window.ARCHIVE_WEB?"PC 홈페�
         for(const it of ITEMS){const r=rm.get(it.id);if(r&&r.photo&&(!it.photo||String(it.photo).startsWith("idb:"))&&it.photo!==r.photo){it.photo=r.photo;fill++}}}
       const remote=await listPhotos(true);const pr=await resolvePhotos(remote,true);if(pr.got||fill||pr.fixed)await persistAll();if(typeof renderPins==="function")renderPins();
       extra=`드라이브 기록 속 사진 ${refs} · 드라이브 사진 파일 ${remote.size} · 번호 채움 ${fill} · 받음 ${pr.got} · 못 받음 ${pr.miss}`}catch(e){extra="진단 실패: "+String(e&&e.message||e).slice(0,80)}}
-  const a=photoStats();devLog({k:"warn",host:"사진 진단",msg:`${dev} · 기록 ${ITEMS.length} · 사진(전) 파일 ${b.data}/번호 ${b.idb}/주소 ${b.http}/없음 ${b.none} → (후) ${a.data}/${a.idb}/${a.http}/${a.none} · ${extra}`})}
+  const a=photoStats();devLog({k:(a.idb>0||/못 받음 [1-9]/.test(extra))?"warn":"ok",host:"사진 진단",msg:`${dev} · 기록 ${ITEMS.length} · 사진(전) 파일 ${b.data}/번호 ${b.idb}/주소 ${b.http}/없음 ${b.none} → (후) ${a.data}/${a.idb}/${a.http}/${a.none} · ${extra}`})}
 /* 문제함 읽기 (개발자 설정에서 보기) — 없으면 null */
 async function loadIssueBox(){if(window.loadIssueBoxTest)return window.loadIssueBoxTest;const q=encodeURIComponent(`name='${ISSUE_FILE}' and trashed=false`);const r=await drive(`drive/v3/files?spaces=drive&q=${q}&fields=files(id)&orderBy=modifiedTime desc`,{},true);const f0=((await r.json()).files||[])[0];
   if(!f0)return null;const t=await (await drive(`drive/v3/files/${f0.id}?alt=media`,{raw:true},true)).text();const j=JSON.parse(t||"{}");return j&&Array.isArray(j.issues)?j:{issues:[]}}
