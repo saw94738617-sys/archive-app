@@ -153,6 +153,8 @@ def run():
         check("문제 보내기: 같은 문제는 한 줄로 합치고, 보낸 뒤엔 다시 안 나옴", dd, [2, 2, 0])
         net = pg.evaluate("""(()=>{localStorage.setItem('archive-devlog','[]');localStorage.setItem('archive-report-at','0');window.archiveIssues.devLog({k:'fail',host:'a.com',msg:'Unable to resolve host "a.com": No address'});return window.archiveIssues.issueEntries().length})()""")
         check("인터넷 끊김은 문제함에 안 넣기", net, 0)
+        phn = pg.evaluate("""async()=>{const it={id:'phx',kind:'wish',name:'링크로 담음 · iw.test',sellers:[{shop:'iw.test',url:'https://iw.test/shop_all/?idx=113'}]};await window.archiveRefresh(it,true);return [it.name.startsWith('링크로 담음'),it.price]}""")
+        check("'링크로 담음' 이름은 재고 확인 때 진짜 이름으로 · 가격도", phn, [False, "₩326,000"])
         stale = pg.evaluate("""async()=>{const it={id:'st',name:'B01 SLING BAG',kind:'wish',sellers:[{shop:'aulumu',url:'https://t.test/bag',stock:{'B01 URBAN TRANSIT GEAR SLING BAG - PULSE GREEN':'in'}}]};await window.archiveRefresh(it,true);return [!!it.sellers[0].stock,it.sellers[0].whole]}""")
         check("예전에 저장된 이상한 재고 칸 정리", stale, [False, "in"])
         arc = pg.evaluate("""(()=>{const h=pinHTML({id:'ar',kind:'arc',c:'outer',name:'코트',size:'M',sellers:[{shop:'x',url:'https://x.test/1',stock:{S:'in',M:'out',L:'in'}}]});const w=pinHTML({id:'wi',kind:'wish',c:'outer',name:'코트',size:'M',sellers:[{shop:'x',url:'https://x.test/1',stock:{S:'in',M:'out',L:'in'}}]});return [h.includes('pst'),w.includes('pst')]})()""")

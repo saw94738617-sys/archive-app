@@ -320,12 +320,14 @@ function fmtPrice(p,c){if(p==null||isNaN(p))return "";const sym=CUR[c]||(c?c+" "
 function stamp(){const d=new Date();return `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`}
 
 /* 기록 화면: 가져오기 */
+/* 이름 칸이 비었거나 PC가 임시로 넣은 "링크로 담음 · 쇼핑몰"이면 빈 칸으로 봐요 */
+function nameBlank(){const v=($("fName").value||"").trim();return !v||/^링크로 담음/.test(v)}
 async function realFetch(){
   let v=pickUrl($("fLink").value);
   if(!okUrl(v)){$("fetchStatus").textContent="https:// 로 시작하는 쇼핑몰 링크를 붙여넣어 주세요.";return}
-  if(window.ARCHIVE_WEB){const raw=$("fLink").value;addSeller(v);const nm=nameFromShare(raw);if(nm&&!$("fName").value)$("fName").value=nm;
+  if(window.ARCHIVE_WEB){const raw=$("fLink").value;addSeller(v);const nm=nameFromShare(raw);if(nm&&nameBlank())$("fName").value=nm;
     {const nb=noFetchBrand(v);if(nb&&!$("fBrand").value)$("fBrand").value=nb}
-    if(!$("fName").value){let h="";try{h=new URL(v).hostname.replace(/^www\.|^m\./,"")}catch(e){}$("fName").value="링크로 담음 · "+h}
+    if(nameBlank()){let h="";try{h=new URL(v).hostname.replace(/^www\.|^m\./,"")}catch(e){}$("fName").value="링크로 담음 · "+h}
     window.__fillPending=v;$("fLink").value="";
     $("fetchStatus").innerHTML=noFetch(v)?"이 쇼핑몰은 앱이 읽지 않는 곳이라 링크만 넣었어요 · 이름은 직접 적거나 캡처를 붙여넣어 주세요":"PC 홈페이지는 쇼핑몰을 직접 못 읽어요 · 저장하면 <b>폰 아카이브</b>가 다음 동기화 때 사진 · 가격 · 재고 · 사이즈표를 채워요";
     if(noFetch(v))window.__fillPending=null;return}
@@ -335,13 +337,13 @@ async function realFetch(){
     let termsNote="";
     if(!noFetch(v)&&NATIVE){const o=originOf(v),st0=shopStore();let t=st0.terms[o];
       if(!t){$("fetchStatus").innerHTML='<span class="spin"></span>처음 보는 쇼핑몰이에요 · 약관 확인 중…';try{t=await checkTerms(o)}catch(e){}}
-      if(t&&t.result==="ban"){addSeller(v);const nm=nameFromShare(raw);if(nm&&!$("fName").value){$("fName").value=nm;$("fName").classList.add("flash")}
+      if(t&&t.result==="ban"){addSeller(v);const nm=nameFromShare(raw);if(nm&&nameBlank()){$("fName").value=nm;$("fName").classList.add("flash")}
         $("fetchStatus").innerHTML=`이 쇼핑몰은 약관에서 자동 수집을 금지해서 링크${nm?"와 이름":""}만 넣었어요 · ${nm?"공식몰에서 사진 · 재고 · 사이즈표 찾는 중…":"이름을 넣으면 공식몰을 찾아요"} <button type="button" class="altshop" data-why="${escH(o)}">이유 보기</button>`;$("fLink").value="";
         if(nm){setTimeout(()=>toOfficial(raw,nm),0)}return}
       termsNote=t&&t.result==="clear"?"약관 확인됨 · ":t&&t.result==="unknown"?"약관 페이지는 못 찾았어요 · ":""}
     if(noFetch(v)){addSeller(v);const s0=recSellers.find(x=>x.url===v);if(s0){s0.shop=noFetchShop(v)||s0.shop;renderSellers()}
       {const nb=noFetchBrand(v);if(nb&&!$("fBrand").value)$("fBrand").value=nb}
-      const nm=nameFromShare(raw);if(nm&&!$("fName").value){$("fName").value=nm;$("fName").classList.add("flash")}
+      const nm=nameFromShare(raw);if(nm&&nameBlank()){$("fName").value=nm;$("fName").classList.add("flash")}
       $("fetchStatus").textContent=nm&&NATIVE?`${noFetchShop(v)||"이 쇼핑몰"} 링크와 이름을 넣었어요 · 공식몰에서 사진 · 재고 · 사이즈표 찾는 중…`:`${noFetchShop(v)||"이 쇼핑몰"} 약관에서 앱이 자동으로 정보를 가져가는 걸 금지해서, 링크${nm?"와 이름":""}만 넣었어요 · 사진은 캡처해서 직접 추가해 주세요`;
       $("fLink").value="";
       if(nm&&NATIVE){setTimeout(()=>toOfficial(raw,nm),0)}
@@ -354,7 +356,7 @@ async function realFetch(){
     addSeller(v);const s=recSellers.find(x=>x.url===v);
     if(s){s.shop=P.shop&&P.shop.length<20?P.shop:s.shop;s.price=fmtPrice(P.price,P.currency);if(P.stockBy)s.stockBy=P.stockBy;if(P.colors)setRecColors(P.colors);if(P.mto){s.mto=true;s.closed=!!P.closed}if(P.stock||P.stockBy){s.stock=stockFor(P,recOptColor)||P.stock;s.checked=stamp();s.ckAt=Date.now()}if(P.whole)s.warn=P.whole==="out"?"품절로 표시돼요":"";renderSellers()}
     const fill=[];
-    if(P.name&&!$("fName").value){$("fName").value=P.name;$("fName").classList.add("flash");fill.push("이름")}
+    if(P.name&&nameBlank()){$("fName").value=P.name;$("fName").classList.add("flash");fill.push("이름")}
     if(P.brand&&!$("fBrand").value){$("fBrand").value=P.brand;fill.push("브랜드")}
     if(P.price!=null&&!$("fPrice").value){const sym=CUR[P.currency]||"₩";$("fPrice").value=Math.round(P.price).toLocaleString("ko-KR");document.querySelectorAll("#cur button").forEach(b=>b.setAttribute("aria-pressed",b.textContent===sym));fill.push("가격")}
     if(P.chart&&(!recChart||!recChart.rows.some(r=>r.slice(1).some(Boolean)))){recChart=P.chart;if(P.chartImg)recChartImg=P.chartImg;renderChart();const ex=$("sztEx");if(ex)ex.hidden=true;fill.push(P.chartGen?"사이즈(나라별 환산)":P.chartImg?"사이즈표(상세 이미지)":"사이즈표")}
@@ -366,7 +368,7 @@ async function realFetch(){
     if(P.stock)fill.push("재고");
     $("fetchStatus").textContent=(fill.length?"✓ "+termsNote+fill.join(" · ")+" 가져왔어요":"페이지에서 읽을 수 있는 정보가 없었어요 · 직접 적어주세요");
     $("fLink").value="";
-  }catch(e){console.warn(e);addSeller(v);$("fetchStatus").textContent="이 쇼핑몰은 페이지를 읽지 못했어요 · 판매처만 추가했어요"+(e&&e.message?" ("+String(e.message).slice(0,40)+")":"");const nm=nameFromUrl(v);if(nm&&!$("fName").value)$("fName").value=nm}
+  }catch(e){console.warn(e);addSeller(v);$("fetchStatus").textContent="이 쇼핑몰은 페이지를 읽지 못했어요 · 판매처만 추가했어요"+(e&&e.message?" ("+String(e.message).slice(0,40)+")":"");const nm=nameFromUrl(v);if(nm&&nameBlank())$("fName").value=nm}
   finally{$("fetchBtn").disabled=false}
 }
 
@@ -402,6 +404,7 @@ async function refreshItem(it,quiet){
       /* 예전에 잘려 들어간 이름 · 브랜드 · 이상한 가격 바로잡기 (오리엔탈 '#Burgundy (FG-3030)' · '₩866' 등) */
       if(P.name&&it.name&&P.name.length>it.name.length&&P.name.toLowerCase().includes(String(it.name).toLowerCase().trim())){it.name=clean(P.name);it.upd=Date.now()}
       if(it.brand){const nb=brandTail(it.brand);if(nb!==it.brand){it.brand=nb;it.upd=Date.now()}}
+      if(P.name&&/^링크로 담음/.test(it.name||"")){it.name=clean(P.name);if(P.brand&&!it.brand)it.brand=brandTail(P.brand);it.upd=Date.now()}
       /* 가격 칸이 비어 있으면 어느 판매처 가격이든 채워요 (PC에서 링크로 담은 옷 등) */
       if(!String(it.price||"").trim()&&P.price!=null){const fp=fmtPrice(P.price,P.currency);if(fp){it.price=fp;it.upd=Date.now()}}
       {const m=String(it.price||"").match(/^₩\s*([\d,]+)$/);if(m&&+m[1].replace(/,/g,"")<1000&&P.price!=null){const fp=fmtPrice(P.price,P.currency);if(fp){it.price=fp;it.upd=Date.now()}}}
@@ -1389,7 +1392,7 @@ async function fromShot(dataUrl){
   devLog({k:"share",msg:"캡처: "+JSON.stringify({brand:S.brand,title:S.title,price:S.price})});
   const got=[];
   if(S.brand&&!$("fBrand").value){$("fBrand").value=S.brand;got.push("브랜드")}
-  if(S.title&&!$("fName").value){$("fName").value=S.title;$("fName").classList.add("flash");got.push("이름")}
+  if(S.title&&nameBlank()){$("fName").value=S.title;$("fName").classList.add("flash");got.push("이름")}
   if(S.price&&!$("fPrice").value){$("fPrice").value=S.price.toLocaleString("ko-KR");document.querySelectorAll("#cur button").forEach(b=>b.setAttribute("aria-pressed",b.textContent==="₩"));got.push("가격")}
   const shot=S.crop?await cropData(dataUrl,S.crop):dataUrl;
   const head=got.length?"캡처에서 "+got.join(" · ")+" 읽었어요":"캡처에서 상품 이름을 못 찾았어요 · 직접 적어 주세요";
@@ -1676,7 +1679,7 @@ document.addEventListener("click",e=>{const b=e.target.closest("[data-offpick]")
 /* 무신사 링크만 붙여넣었을 때: 브랜드 · 이름을 적으면 공식몰에서 찾기 */
 function askOfficial(){const st=$("fetchStatus");
   const _sn=noFetchShop(($("fLink")||{}).value||"")||(recSellers.map(x=>noFetchShop(x.url)).filter(Boolean).pop())||"이 쇼핑몰";st.innerHTML=`<b>${_sn}가 링크만 보내서 상품 이름을 몰라요.</b><br>이 화면 그대로 두고 ${_sn}에서 상품 화면을 <b>캡처 → 공유 → 아카이브</b>하면 이 기록에 합쳐서 공식몰을 찾아요.<br><small>브랜드와 이름을 직접 적고 아래 버튼을 눌러도 돼요.</small><br><button type="button" class="altgo" id="offGo" style="margin-top:8px">🔎 공식몰에서 찾기</button>`;
-  setTimeout(()=>{if(!$("fBrand").value)$("fBrand").focus();else if(!$("fName").value)$("fName").focus()},100)}
+  setTimeout(()=>{if(!$("fBrand").value)$("fBrand").focus();else if(nameBlank())$("fName").focus()},100)}
 document.addEventListener("click",e=>{if(!e.target.closest("#offGo"))return;const br=$("fBrand").value.trim(),nm=$("fName").value.trim();
   if(!br||!nm){toast("브랜드와 이름을 먼저 적어 주세요");(!br?$("fBrand"):$("fName")).focus();return}
   if(!NATIVE){toast("공식몰 찾기는 폰 앱에서 돼요");return}
