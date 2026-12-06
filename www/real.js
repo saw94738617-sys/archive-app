@@ -350,7 +350,8 @@ async function realFetch(){
     if(noFetch(v)){addSeller(v);const s0=recSellers.find(x=>x.url===v);if(s0){s0.shop=noFetchShop(v)||s0.shop;renderSellers()}
       {const nb=noFetchBrand(v);if(nb&&!$("fBrand").value)$("fBrand").value=nb}
       const nm=nameFromShare(raw);if(nm&&nameBlank()){$("fName").value=nm;$("fName").classList.add("flash")}
-      $("fetchStatus").textContent=nm&&NATIVE?`${noFetchShop(v)||"이 쇼핑몰"} 링크와 이름을 넣었어요 · 공식몰에서 사진 · 재고 · 사이즈표 찾는 중…`:`${noFetchShop(v)||"이 쇼핑몰"} 약관에서 앱이 자동으로 정보를 가져가는 걸 금지해서, 링크${nm?"와 이름":""}만 넣었어요 · 사진은 캡처해서 직접 추가해 주세요`;
+      $("fetchStatus").textContent=nm&&NATIVE?`${noFetchShop(v)||"이 쇼핑몰"} 링크와 이름을 넣었어요 · 공식몰에서 사진 · 재고 · 사이즈표 찾는 중…`:(nm?`${noFetchShop(v)||"이 쇼핑몰"} 약관에서 앱이 자동으로 정보를 가져가는 걸 금지해서, 링크와 이름만 넣었어요 · 사진은 캡처해서 직접 추가해 주세요`:`${noFetchShop(v)||"이 쇼핑몰"}은 앱이 읽을 수 없어서 링크만으로는 상품 이름을 몰라요 · 아래 📷 로 <b>상품 화면 캡처</b>를 넣거나, <b>이름을 적으면</b> 공식몰에서 찾아요`);
+      if(!nm){$("fetchStatus").innerHTML=$("fetchStatus").textContent.replace("📷 로 상품 화면 캡처","📷 로 <b>상품 화면 캡처</b>").replace("이름을 적으면","<b>이름을 적으면</b>");const sp=$("shotPick");if(sp){sp.classList.add("flash");setTimeout(()=>sp.classList.remove("flash"),2400)}}
       $("fLink").value="";
       if(nm&&NATIVE){setTimeout(()=>toOfficial(raw,nm),0)}
       else if($("fName").value.trim()){$("fetchStatus").textContent=`✓ ${noFetchShop(v)||"판매처"} 상품 링크를 이 기록에 붙였어요`}
@@ -1764,6 +1765,11 @@ async function findOfficialUrl(b){if(!b.ko&&!b.en)return null;let o=officialFrom
   for(const q of qs){let list=[];try{list=await searchShop(o,q)}catch(e){}for(const c of list){const sc=Math.max(simName(b.name,c.name),simName(q,c.name));if(sc>=0.45&&(!best||sc>best.score))best={...c,score:sc}}if(best)break}
   return best?{url:best.url,conf,home:o}:null}
 window.archiveOfficial={splitBrand,guessOfficial,toOfficial,searchShop,simName,findOfficialUrl};
+/* 큰 플랫폼 링크만 있고 이름이 없던 기록: 이름(브랜드)을 적고 칸을 벗어나면 공식몰을 찾아요 (같은 이름은 한 번만) */
+{let lastQ="";document.addEventListener("focusout",e=>{if(!NATIVE||!/^(fName|fBrand)$/.test(e.target.id||""))return;if(!rec.classList.contains("on"))return;
+  const nm=($("fName").value||"").trim(),br=($("fBrand").value||"").trim();if(!nm||nameBlank()||nm.length<3)return;
+  if(!recSellers.length||!recSellers.every(x=>noFetch(x.url||"")))return;const q=br+"|"+nm;if(q===lastQ)return;lastQ=q;
+  setTimeout(()=>toOfficial(nm,nm,{...splitBrand(nm),...(br?{ko:br}:{}),name:nm}).catch(()=>{}),50)})}
 
 /* 자동으로 못 찾으면: 공식몰 안에서 검색한 화면(구글 site: 검색)을 열고, 사용자가 상품을 골라 공유 → 아카이브 */
 function offPickUrl(o,name,brand){let host=o;try{host=new URL(o).hostname.replace(/^www\./,"")}catch(e){}const q=(shortQuery(name||"",brand||"")||String(name||"")).trim();
