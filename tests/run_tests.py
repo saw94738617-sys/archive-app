@@ -317,6 +317,36 @@ def run():
         check("옷마다 원래 사진으로 보기 버튼", tg, [True, False, True])
         pg.close()
 
+        # ---- 상세 사진 넘기기 (버튼 · 키보드) ----
+        pg = b.new_page(viewport={"width":1200,"height":900})
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.add_init_script('window.ARCHIVE_WEB=true;document.addEventListener("DOMContentLoaded",()=>document.documentElement.classList.add("pcmode"));')
+        pg.goto(INDEX); pg.wait_for_timeout(1000)
+        gn = pg.evaluate("""async()=>{const o=document.getElementById('ob');if(o)o.hidden=true;const px='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+          ITEMS.push({id:'gn1',kind:'wish',c:'top',name:'x',photo:px,photos:[px,px]});openDetail('gn1');await new Promise(r=>setTimeout(r,300));
+          const vis=getComputedStyle(document.querySelector('.dnext')).display!=='none';document.querySelector('.dnext').click();await new Promise(r=>setTimeout(r,700));const a=$('dCount').textContent;
+          document.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}));await new Promise(r=>setTimeout(r,700));const b=$('dCount').textContent;
+          document.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft'}));await new Promise(r=>setTimeout(r,700));return [vis,a,b,$('dCount').textContent]}""")
+        check("PC 상세 사진 넘기기: 버튼 보임 · › · → · ←", gn, [True, "2 / 3", "3 / 3", "2 / 3"])
+        pg.close()
+
+        # ---- 주문 내역 캡처 읽기 (개인 정보 줄은 안 읽음) ----
+        pg = b.new_page()
+        pg.goto(INDEX); pg.wait_for_timeout(800)
+        od = pg.evaluate("""()=>{const R=window.archiveOrder.read;
+          const a=R(['주문 상세','주문번호 2024112512345678','주문일시 2024.11.25 14:02','받는 분 서지민','서울시 어딘가 123','010-1234-5678','배송 완료','Owen Barry Wilson Shearling Jacket','옵션 : Brandy Cream / 46','1개','상품 금액 2,380,000원','최종 결제 금액 2,350,000원']);
+          const b=R(['ORDER DETAILS','주문일자 2023-03-07','주문번호 20230307-0000123','결제정보','결제금액 98,300원','EMBROIDERED TRACK TOP','BLACK / M','수령인 홍길동']);
+          const c=R(['상품 상세','₩98,000','사이즈 선택']);
+          return [a&&[a.date,a.no,a.paid,a.size,a.color,a.title],b&&[b.date,b.no,b.paid,b.size,b.title],c,JSON.stringify(a).includes('서지민')||JSON.stringify(a).includes('010')]}""")
+        rc = pg.evaluate("""async()=>{const o=document.getElementById('ob');if(o)o.hidden=true;openRec();setKind('arc');$('fName').value='주문 테스트';document.querySelector('#cats button').click();
+          window.__receipt='data:image/png;base64,RCPT';$('recSave').click();await new Promise(r=>setTimeout(r,300));const it=ITEMS.find(x=>x.name==='주문 테스트');it.noCut=true;
+          openDetail(it.id);const shown=!!document.querySelector('.rcpt img');document.querySelector('#dtEdit').click();await new Promise(r=>setTimeout(r,200));$('fMemo').value='메모';$('recSave').click();await new Promise(r=>setTimeout(r,300));
+          const it2=ITEMS.find(x=>x.name==='주문 테스트');return [it2.receipt,it2.noCut,it2.memo,shown]}""")
+        check("주문 캡처 보관 · 수정해도 캡처 · 화면에 없는 칸 유지", rc, ["data:image/png;base64,RCPT", True, "메모", True])
+        check("주문 내역 캡처: 주문일 · 주문번호 · 결제 금액 · 사이즈 · 색 · 이름 (개인 정보 안 읽음)", od,
+              [["2024-11-25", "2024112512345678", 2350000, "46", "Brandy Cream", "Owen Barry Wilson Shearling Jacket"], ["2023-03-07", "20230307-0000123", 98300, "M", "EMBROIDERED TRACK TOP"], None, False])
+        pg.close()
+
         # ---- 보안: javascript: 같은 주소는 링크로 안 만들어요 ----
         pg = b.new_page()
         pg.on("pageerror", lambda e: errs.append(str(e)))
