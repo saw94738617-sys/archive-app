@@ -403,6 +403,14 @@ def run():
         check("PC 캡처 저장: 폰이 공식몰 찾을 표시 · 캡처 사진 표시 · 카드 안내", fo, [True, True, True])
         pg.close()
 
+        # ---- MORE → 패치노트 ----
+        pg = b.new_page()
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.goto(INDEX); pg.wait_for_timeout(800)
+        pn = pg.evaluate("""()=>{const N=JSON.parse(%s);const h=notesHTML(N);return [!!document.getElementById('openNotes'),h.includes('다음 업데이트 예정'),h.includes('v0.1.161'),(h.match(/<li>/g)||[]).length>10]}""" % json.dumps((ROOT/"www"/"patchnotes.json").read_text(encoding="utf-8")))
+        check("MORE 패치노트: 메뉴 · 예정 · 버전별 목록", pn, [True, True, True, True])
+        pg.close()
+
         # ---- 보안: javascript: 같은 주소는 링크로 안 만들어요 ----
         pg = b.new_page()
         pg.on("pageerror", lambda e: errs.append(str(e)))
