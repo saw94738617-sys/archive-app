@@ -33,6 +33,17 @@ def tea_block(sz, a, b, c):
 PD_NONE = '<p>검색결과가 없습니다</p><ul><li><a href="/product/mto-레귤러-카라-드레스-셔츠-블루/91/category/67/display/1/"><span class="name">MTO) 레귤러 카라 드레스 셔츠 (블루)</span></a></li></ul>'
 PD_KUBAN = '<ul>' + ''.join(f'<li><a href="/product/x/{n}/category/65/display/1/"><span class="name">{t}</span></a></li>' for n, t in [(292, "쿠반 오픈카라 린넨 셔츠 (그레이)"), (291, "쿠반 오픈카라 린넨 셔츠 (네이비)"), (246, "[Restock] 쿠반 옥스포드 오버 셔츠 (그레이 S.P)")]) + '</ul>'
 PAGES = {
+    "https://nomanual-official.com/": '<html><head><title>NOMANUAL OFFICIAL</title><meta property="og:site_name" content="NOMANUAL"></head><body>shop cart</body></html>',
+    "https://www.oursewinglab.com/": '<html><head><title>OUR SEWING LAB</title></head><body>x</body></html>',
+    "https://drawfit.co.kr/": '<html><head><title>전혀 다른 회사</title></head><body>x</body></html>',
+    "https://sm.test/robots.txt": "User-agent: *\nDisallow: /cart\nSitemap: https://sm.test/sitemap.xml\n",
+    "https://sm.test/sitemap.xml": '<?xml version="1.0"?><sitemapindex><sitemap><loc>https://sm.test/sitemap_pages.xml</loc></sitemap><sitemap><loc>https://sm.test/sitemap_products_1.xml</loc></sitemap></sitemapindex>',
+    "https://sm.test/sitemap_pages.xml": '<urlset><url><loc>https://sm.test/about</loc></url></urlset>',
+    "https://sm.test/sitemap_products_1.xml": '<urlset><url><loc>https://sm.test/goods/view?no=11</loc><image:image><image:title>N1 0.1 CXL Boots Black</image:title></image:image></url><url><loc>https://sm.test/products/onyx-silver-bracelet</loc></url><url><loc>https://sm.test/products/wool-coat-brown</loc></url></urlset>',
+    "https://sm.test/product/search.html?keyword=onyx%20silver%20bracelet": None,
+    "https://sm.test/product/search.html?keyword=CXL%20Boots": None,
+    "https://sm.test/search/suggest.json?q=onyx%20silver%20bracelet&resources[type]=product&resources[limit]=6": None,
+    "https://sm.test/search/suggest.json?q=CXL%20Boots&resources[type]=product&resources[limit]=6": None,
     "https://iw.test/mto-soldout": '<html><head><title>[SOLDOUT] M47 Cargo Pants : INDIGO FIELD</title></head><body><script>var imweb=1</script><h1>M47 Cargo Pants</h1><span class="real_price">326,000 KRW</span><p>*** 해당 제품은 주문 제작으로 판매됩니다.</p><p>*** 제품 발송 예정일은 주문일 기준 7 영업일 이내 입니다.</p><div class="buy_btn_wrap"><button class="buy">품절</button></div>' + "x" * 300 + '</body></html>',
     "https://iw.test/no-mto": '<html><head><title>Shirt</title></head><body><script>var imweb=1</script><h1>Shirt</h1><span class="real_price">99,000원</span><p>이 상품은 주문 제작 불가 상품입니다.</p><button>장바구니</button>' + "x" * 300 + '</body></html>',
     "https://iw.test/shop_all/?idx=113": '<html><head><title>French Army M47 Cargo Pants (Denim) : INDIGO FIELD</title><meta property="og:title" content="French Army M47 Cargo Pants (Denim) : INDIGO FIELD"><meta property="og:image" content="https://iw.test/a.jpg"></head><body><script>var imweb=1</script><h1>French Army M47 Cargo Pants (Denim)</h1><div class="pay_detail"><span class="real_price">326,000 KRW</span></div><button>장바구니</button>' + "x" * 300 + '</body></html>',
@@ -90,6 +101,13 @@ def run():
         check("아임웹: '326,000 KRW' 가격", rd("https://iw.test/shop_all/?idx=113", "[P.price,P.currency]"), [326000, "KRW"])
         check("주문 제작인데 품절 → 주문 마감", rd("https://iw.test/mto-soldout", "[!!P.mto,!!P.closed]"), [True, True])
         check("'주문 제작 불가' 문구는 주문 제작 아님", rd("https://iw.test/no-mto", "!!P.mto"), False)
+        smr = pg.evaluate("""async()=>{const a=await window.archiveOfficial.searchShop('https://sm.test','onyx silver bracelet');const b=await window.archiveOfficial.searchShop('https://sm.test','CXL Boots');return [a[0]&&a[0].url,b[0]&&b[0].url]}""")
+        check("사이트맵으로 상품 찾기 (검색이 안 되는 쇼핑몰)", smr, ["https://sm.test/products/onyx-silver-bracelet", "https://sm.test/goods/view?no=11"])
+        sd = pg.evaluate("""async()=>{const S=window.archiveSeed;localStorage.removeItem('archive-seedok');
+          const a=S.seedBrandIn('노메뉴얼 EMBROIDERED TRIBAL TRACK TOP - BLACK ₩98,300');const b=S.seedBrandIn('KING CROACH ONYX SILVER');
+          const o=await S.seedOfficial({ko:'노매뉴얼'});const inBR=BR.brands.some(r=>r.name==='노매뉴얼'||(r.aka||[]).includes('NOMANUAL'));
+          const ig=await S.seedOfficial({ko:'인디고필드'});const bad=await S.seedOfficial({ko:'드로우핏'});return [a&&a.en,b,o,inBR,ig,bad]}""")
+        check("브랜드 목록: 캡처 글자에서 브랜드 찾기 · 공식몰 첫 화면 확인 후 기억 · 안 맞으면 안 씀", sd, ["NOMANUAL", None, "https://nomanual-official.com", True, "https://www.oursewinglab.com", ""])
         print("사이즈표")
         check("테아트리노: 따로 있는 표 합치기", rd("https://t.test/teatrino", "P.chart"),
               {"cols": ["5", "6"], "rows": [["가슴 단면", "59", "61"], ["총장", "71", "73"], [LONG, "87", "89"]]})
