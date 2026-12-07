@@ -750,8 +750,10 @@ async function checkTerms(o){const st=shopStore();let res={result:"unknown",url:
   if(hit){const m=hit.txt.match(BAN_RE);if(m){const i=Math.max(0,m.index-40);res={result:"ban",url:hit.u,snip:hit.txt.slice(i,i+120),at:Date.now()}}else res={result:"clear",url:hit.u,snip:"",at:Date.now()}}
   st.terms[o]=res;if(res.result==="ban"){st.ok=st.ok.filter(x=>x!==o)}else if(res.result==="clear"&&!st.off.includes(o)&&!st.ok.includes(o))st.ok.push(o);shopSave(st);
   devLog({k:res.result==="ban"?"fail":"ok",host:new URL(o).hostname,msg:"약관 확인: "+({ban:"자동 수집 금지 문구 있음",clear:"금지 문구 없음",unknown:"약관을 못 찾음"})[res.result]});return res}
-async function prepShops(excl,onProg){const st=shopStore();const todo=shopCands(excl).filter(o=>!st.terms[o]);let d=0;
-  for(const o of todo){onProg&&onProg(++d,todo.length);await checkTerms(o)}}
+/* 약관 확인은 쇼핑몰마다 따로라 4곳씩 동시에 (예전엔 한 곳씩 차례로 → 오래 걸렸어요) */
+async function prepShops(excl,onProg){const st=shopStore();const todo=shopCands(excl).filter(o=>!st.terms[o]);let d=0;const q=[...todo];
+  await Promise.all([0,1,2,3].map(async()=>{while(q.length){const o=q.shift();try{await checkTerms(o)}catch(e){}onProg&&onProg(++d,todo.length)}}))}
+const withTimeout=(p,ms)=>Promise.race([p,new Promise(r=>setTimeout(()=>r(null),ms))]);
 const normN=t=>String(t||"").toLowerCase().replace(/[^0-9a-z가-힣]+/g," ").trim();
 const toks=t=>normN(t).split(" ").filter(w=>w.length>=2);
 function simName(a,b){const A=toks(a),B=new Set(toks(b));if(!A.length)return 0;return A.filter(w=>B.has(w)).length/A.length}
@@ -771,12 +773,13 @@ async function searchShop0(origin,q){const enc=encodeURIComponent(q);
       if(!nm)return;seen.add(m[1]);out.push({name:nm,url:absUrl(href,origin)})});
     return out.slice(0,24)}catch(e){}
   return []}
+/* 쇼핑몰마다 따로라 6곳씩 동시에 · 한 곳이 느리면 10초에서 끊고 다음으로 · 상품 정보는 6초까지만 */
 async function findOthers(name,brand,exclUrls,onProg){const origins=shopOrigins(exclUrls).slice(0,15);const q=shortQuery(name,brand)||normN(name);const found=[];let done=0;
-  const work=async o=>{try{const list=await searchShop(o,q);let best=null;for(const c of list){const sc=simName(name,c.name);if(sc>=0.5&&(!best||sc>best.score))best={...c,score:sc}}
-      if(best){let P=null;try{P=await readProduct(best.url)}catch(e){}
+  const work=async o=>{try{const list=(await withTimeout(searchShop(o,q),10000))||[];let best=null;for(const c of list){const sc=simName(name,c.name);if(sc>=0.5&&(!best||sc>best.score))best={...c,score:sc}}
+      if(best){let P=null;try{P=await withTimeout(readProduct(best.url),6000)}catch(e){}
         found.push({url:best.url,shop:(P&&P.shop&&P.shop.length<20?P.shop:shopOf(best.url)),name:(P&&P.name)||best.name,price:P?fmtPrice(P.price,P.currency):"",stock:P?P.stock:null,score:best.score})}}
     catch(e){}finally{done++;onProg&&onProg(done,origins.length,found)}};
-  const queue=[...origins];await Promise.all([0,1,2].map(async()=>{while(queue.length)await work(queue.shift())}));
+  const queue=[...origins];await Promise.all([0,1,2,3,4,5].map(async()=>{while(queue.length)await work(queue.shift())}));
   devLog({k:"ok",host:"다른 판매처 찾기",msg:`"${q}" · ${origins.length}곳 검색 · ${found.length}곳 찾음`});
   const st=shopStore(),cs=shopCands(exclUrls);
   return {origins,found:found.sort((a,b)=>b.score-a.score),q,pending:cs.filter(o=>!st.ok.includes(o)&&!st.off.includes(o)&&(!st.terms[o]||st.terms[o].result==="unknown")).length,banned:cs.filter(o=>st.terms[o]&&st.terms[o].result==="ban").length}}
@@ -808,7 +811,9 @@ async function runFind(name,brand,urls,out){if(!NATIVE){toast("다른 판매처 
   out.innerHTML='<p class="altnone"><span class="spin"></span>쇼핑몰 약관 확인 중…</p>';
   await prepShops(urls,(d,t)=>{const p=out.querySelector(".altnone");if(p)p.innerHTML=`<span class="spin"></span>쇼핑몰 약관 확인 중… ${d}/${t}`});
   out.innerHTML='<p class="altnone"><span class="spin"></span>다른 판매처 찾는 중…</p>';
-  return await findOthers(name,brand,urls,(d,t)=>{const p=out.querySelector(".altnone");if(p)p.innerHTML=`<span class="spin"></span>다른 판매처 찾는 중… ${d}/${t}`})}
+  return await findOthers(name,brand,urls,(d,t,found)=>{const prog=`<p class="altnone"><span class="spin"></span>다른 판매처 찾는 중… ${d}/${t}${found&&found.length?` · ${found.length}곳 찾음`:""}</p>`;
+    if(found&&found.length){out.innerHTML=found.slice().sort((a,b)=>b.score-a.score).map(f=>`<div class="altr"><div class="altn"><b>${escH(f.shop)}</b><small>${escH(f.name)}</small></div><span class="altp">${escH(f.price||"")}</span></div>`).join("")+prog}
+    else out.innerHTML=prog})}
 /* 기록 화면 */
 let altRes=null;
 function ensureAltBox(){if($("altBox"))return;const nv=$("naverBtn");if(!nv)return;const d=document.createElement("div");d.id="altBox";d.className="altbox";
