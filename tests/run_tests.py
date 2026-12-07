@@ -104,10 +104,10 @@ def run():
         smr = pg.evaluate("""async()=>{const a=await window.archiveOfficial.searchShop('https://sm.test','round silver bracelet');const b=await window.archiveOfficial.searchShop('https://sm.test','TST Boots');return [a[0]&&a[0].url,b[0]&&b[0].url]}""")
         check("사이트맵으로 상품 찾기 (검색이 안 되는 쇼핑몰)", smr, ["https://sm.test/products/round-silver-bracelet", "https://sm.test/goods/view?no=11"])
         sd = pg.evaluate("""async()=>{const S=window.archiveSeed;localStorage.removeItem('archive-seedok');
-          const a=S.seedBrandIn('가짜메뉴얼 EMBROIDERED SAMPLE TRACK TOP - BLACK ₩98,300');const b=S.seedBrandIn('NOBODY KNOWS SILVER');
+          const a=S.seedBrandIn('가짜메뉴얼 EMBROIDERED SAMPLE TRACK TOP - BLACK ₩98,300');const b=S.seedBrandIn('NOBODY KNOWS SILVER');const c=S.seedBrandIn('스킨 케어 치킨 반스타킹');const d2=S.seedBrandIn('킨 부츠 2025');
           const o=await S.seedOfficial({ko:'가짜매뉴얼'});const inBR=BR.brands.some(r=>r.name==='가짜매뉴얼'||(r.aka||[]).includes('FAKEMANUAL'));
-          const ig=await S.seedOfficial({ko:'가짜필드'});const bad=await S.seedOfficial({ko:'가짜핏'});return [a&&a.en,b,o,inBR,ig,bad]}""")
-        check("브랜드 목록: 캡처 글자에서 브랜드 찾기 · 공식몰 첫 화면 확인 후 기억 · 안 맞으면 안 씀", sd, ["FAKEMANUAL", None, "https://fakemanual-official.test", True, "https://www.fakesewing.test", ""])
+          const ig=await S.seedOfficial({ko:'가짜필드'});const bad=await S.seedOfficial({ko:'가짜핏'});return [a&&a.en,b,o,inBR,ig,bad,c,d2&&d2.en]}""")
+        check("브랜드 목록: 캡처 글자에서 브랜드 찾기 · 공식몰 첫 화면 확인 후 기억 · 안 맞으면 안 씀", sd, ["FAKEMANUAL", None, "https://fakemanual-official.test", True, "https://www.fakesewing.test", "", None, None])
         print("사이즈표")
         check("사이즈마다 따로 있는 표 합치기", rd("https://t.test/persize", "P.chart"),
               {"cols": ["5", "6"], "rows": [["가슴 단면", "59", "61"], ["총장", "71", "73"], [LONG, "87", "89"]]})
