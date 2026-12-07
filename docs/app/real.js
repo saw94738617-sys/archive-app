@@ -350,7 +350,8 @@ async function realFetch(){
     if(noFetch(v)){addSeller(v);const s0=recSellers.find(x=>x.url===v);if(s0){s0.shop=noFetchShop(v)||s0.shop;renderSellers()}
       {const nb=noFetchBrand(v);if(nb&&!$("fBrand").value)$("fBrand").value=nb}
       const nm=nameFromShare(raw);if(nm&&nameBlank()){$("fName").value=nm;$("fName").classList.add("flash")}
-      $("fetchStatus").textContent=nm&&NATIVE?`${noFetchShop(v)||"이 쇼핑몰"} 링크와 이름을 넣었어요 · 공식몰에서 사진 · 재고 · 사이즈표 찾는 중…`:`${noFetchShop(v)||"이 쇼핑몰"} 약관에서 앱이 자동으로 정보를 가져가는 걸 금지해서, 링크${nm?"와 이름":""}만 넣었어요 · 사진은 캡처해서 직접 추가해 주세요`;
+      $("fetchStatus").textContent=nm&&NATIVE?`${noFetchShop(v)||"이 쇼핑몰"} 링크와 이름을 넣었어요 · 공식몰에서 사진 · 재고 · 사이즈표 찾는 중…`:(nm?`${noFetchShop(v)||"이 쇼핑몰"} 약관에서 앱이 자동으로 정보를 가져가는 걸 금지해서, 링크와 이름만 넣었어요 · 사진은 캡처해서 직접 추가해 주세요`:`${noFetchShop(v)||"이 쇼핑몰"}은 앱이 읽을 수 없어서 링크만으로는 상품 이름을 몰라요 · 아래 📷 로 <b>상품 화면 캡처</b>를 넣거나, <b>이름을 적으면</b> 공식몰에서 찾아요`);
+      if(!nm){$("fetchStatus").innerHTML=$("fetchStatus").textContent.replace("📷 로 상품 화면 캡처","📷 로 <b>상품 화면 캡처</b>").replace("이름을 적으면","<b>이름을 적으면</b>");const sp=$("shotPick");if(sp){sp.classList.add("flash");setTimeout(()=>sp.classList.remove("flash"),2400)}}
       $("fLink").value="";
       if(nm&&NATIVE){setTimeout(()=>toOfficial(raw,nm),0)}
       else if($("fName").value.trim()){$("fetchStatus").textContent=`✓ ${noFetchShop(v)||"판매처"} 상품 링크를 이 기록에 붙였어요`}
@@ -733,6 +734,7 @@ async function termsLinks(o){try{const html=await getText(o+"/");const doc=new D
 async function robotsRules(o){const st=shopStore();st.robots=st.robots||{};const c=st.robots[o];if(c&&Date.now()-c.at<7*864e5)return c;
   let r={dis:[],allow:[],at:Date.now()};try{const t=await getText(o+"/robots.txt");let on=false,seen=false;
     for(const raw of t.split(/\r?\n/)){const line=raw.replace(/#.*/,"").trim();if(!line)continue;const m=line.match(/^([A-Za-z-]+)\s*:\s*(.*)$/);if(!m)continue;const k=m[1].toLowerCase(),v=m[2].trim();
+      if(k==="sitemap"&&/^https?:/.test(v)){(r.maps=r.maps||[]).push(v);continue}
       if(k==="user-agent"){if(seen&&!on){}on=v==="*";seen=true;continue}
       if(!on)continue;if(k==="disallow"&&v)r.dis.push(v);if(k==="allow"&&v)r.allow.push(v)}}catch(e){}
   st.robots[o]=r;shopSave(st);return r}
@@ -749,12 +751,37 @@ async function checkTerms(o){const st=shopStore();let res={result:"unknown",url:
   if(hit){const m=hit.txt.match(BAN_RE);if(m){const i=Math.max(0,m.index-40);res={result:"ban",url:hit.u,snip:hit.txt.slice(i,i+120),at:Date.now()}}else res={result:"clear",url:hit.u,snip:"",at:Date.now()}}
   st.terms[o]=res;if(res.result==="ban"){st.ok=st.ok.filter(x=>x!==o)}else if(res.result==="clear"&&!st.off.includes(o)&&!st.ok.includes(o))st.ok.push(o);shopSave(st);
   devLog({k:res.result==="ban"?"fail":"ok",host:new URL(o).hostname,msg:"약관 확인: "+({ban:"자동 수집 금지 문구 있음",clear:"금지 문구 없음",unknown:"약관을 못 찾음"})[res.result]});return res}
-async function prepShops(excl,onProg){const st=shopStore();const todo=shopCands(excl).filter(o=>!st.terms[o]);let d=0;
-  for(const o of todo){onProg&&onProg(++d,todo.length);await checkTerms(o)}}
+/* 약관 확인은 쇼핑몰마다 따로라 4곳씩 동시에 (예전엔 한 곳씩 차례로 → 오래 걸렸어요) */
+async function prepShops(excl,onProg){const st=shopStore();const todo=shopCands(excl).filter(o=>!st.terms[o]);let d=0;const q=[...todo];
+  await Promise.all([0,1,2,3].map(async()=>{while(q.length){const o=q.shift();try{await checkTerms(o)}catch(e){}onProg&&onProg(++d,todo.length)}}))}
+const withTimeout=(p,ms)=>Promise.race([p,new Promise(r=>setTimeout(()=>r(null),ms))]);
 const normN=t=>String(t||"").toLowerCase().replace(/[^0-9a-z가-힣]+/g," ").trim();
 const toks=t=>normN(t).split(" ").filter(w=>w.length>=2);
 function simName(a,b){const A=toks(a),B=new Set(toks(b));if(!A.length)return 0;return A.filter(w=>B.has(w)).length/A.length}
 function shortQuery(name,brand){let n=String(name||"").replace(/\(.*?\)|\[.*?\]/g," ");const bt=new Set(toks(brand));const w=toks(n).filter(x=>!bt.has(x));return w.slice(0,3).join(" ")}
+/* ---------- 사이트맵으로 상품 찾기 ----------
+   쇼핑몰이 검색엔진에게 공개하는 '상품 주소 목록'(sitemap.xml)에서 이름이 맞는 상품을 찾아요
+   robots.txt가 허용할 때만 · 쇼핑몰마다 7일에 한 번만 받아 기억 · 최대 파일 4개 · 상품 3000개 */
+const SMK="archive-sitemaps";
+function smStore(){try{return JSON.parse(localStorage.getItem(SMK)||"{}")}catch(e){return {}}}
+function smSave(v){try{const ks=Object.keys(v);if(ks.length>40){ks.sort((a,b)=>(v[a].at||0)-(v[b].at||0)).slice(0,ks.length-40).forEach(k=>delete v[k])}localStorage.setItem(SMK,JSON.stringify(v))}catch(e){}}
+const PROD_PATH=/\/products?\/|\/goods\/|\/item\/|\/shop_view\/|\/shop\/item|product_no=|\/p\/|\/store\/|\/shop\/[^/]+\/\d+/i;
+async function sitemapItems(origin){const st=smStore();const c=st[origin];if(c&&Date.now()-c.at<7*864e5)return c.items;
+  const rules=await robotsRules(origin);const items=[];const seen=new Set();
+  const okPath=u=>{try{return robotsOk(rules,new URL(u).pathname)}catch(e){return false}};
+  let queue=[...new Set([...(rules.maps||[]).filter(u=>originOf(u)===origin),origin+"/sitemap.xml",origin+"/sitemap_products_1.xml"])].filter(okPath);let files=0;
+  while(queue.length&&files<4&&items.length<3000){const u=queue.shift();if(seen.has(u))continue;seen.add(u);files++;
+    let x="";try{x=await getText(u)}catch(e){continue}
+    const locs=[...x.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/gi)].map(m=>m[1].replace(/&amp;/g,"&"));
+    if(/<sitemapindex/i.test(x)){const subs=locs.filter(l=>originOf(l)===origin&&okPath(l));subs.sort((a,b)=>(/product|goods|item/i.test(b)?1:0)-(/product|goods|item/i.test(a)?1:0));queue.push(...subs);continue}
+    const titles=[...x.matchAll(/<url>([\s\S]*?)<\/url>/gi)].map(m=>{const l=(m[1].match(/<loc>\s*([^<\s]+)/i)||[])[1]||"";const t=(m[1].match(/<image:title>\s*(?:<!\[CDATA\[)?([^<\]]+)/i)||[])[1]||"";return [l.replace(/&amp;/g,"&"),t]});
+    for(const [l,t] of titles){if(!l||originOf(l)!==origin||!PROD_PATH.test(l))continue;items.push({u:l,t:clean(t)});if(items.length>=3000)break}}
+  st[origin]={at:Date.now(),items};smSave(st);return items}
+/* 주소 · 사진 제목에서 이름 글자 뽑기 (my-black-boots-275 → my black boots 275) */
+function slugWords(u){try{const x=new URL(u);let p=decodeURIComponent(x.pathname).replace(/\.(html?|php)$/i,"");return p.split("/").filter(s=>s&&!/^(product|products|goods|item|shop|shop_view|p|store|detail|view)$/i.test(s)&&!/^\d+$/.test(s)).join(" ").replace(/[-_+]+/g," ")}catch(e){return ""}}
+async function searchSitemap(origin,q){let items=[];try{items=await sitemapItems(origin)}catch(e){}if(!items.length)return [];
+  const out=[];for(const it of items){const nm=it.t||slugWords(it.u);if(!nm)continue;const sc=simName(q,nm);if(sc>=0.5)out.push({name:nm,url:it.u,score:sc})}
+  return out.sort((a,b)=>b.score-a.score).slice(0,8)}
 /* 쇼핑몰 검색: 여러 단어로 못 찾는 몰(프로드셔츠 등 카페24 일부)은 핵심 단어 하나로도 한 번 더 찾아 합쳐요 */
 async function searchShop(origin,q){const a=await searchShop0(origin,q);const w=String(q||"").replace(/\[.*?\]|\(.*?\)/g," ").split(/\s+/).filter(x=>x.length>=2&&!/^(셔츠|팬츠|자켓|재킷|코트|니트|바지|티셔츠|shirt|pants|jacket|coat)$/i.test(x));
   if(w.length<2)return a;const seen=new Set(a.map(x=>x.url));let out=a.slice();
@@ -768,14 +795,17 @@ async function searchShop0(origin,q){const enc=encodeURIComponent(q);
     doc.querySelectorAll('a[href*="product_no="],a[href*="/product/"]').forEach(a=>{const href=a.getAttribute("href")||"";const m=href.match(/product_no=(\d+)/)||href.match(/\/product\/[^/]+\/(\d+)\//);if(!m||seen.has(m[1]))return;
       const box=a.closest("li")||a.parentElement;let nm=(box&&box.querySelector(".name,.prdName,.item_name,[class*=name]"))?box.querySelector(".name,.prdName,.item_name,[class*=name]").textContent:"";nm=clean(nm.replace(/상품명\s*:/,""))||clean(a.textContent)||((a.querySelector("img")||{}).alt||"");
       if(!nm)return;seen.add(m[1]);out.push({name:nm,url:absUrl(href,origin)})});
-    return out.slice(0,24)}catch(e){}
+    if(out.length)return out.slice(0,24)}catch(e){}
+  /* 카페24 · 쇼피파이 검색이 안 되는 쇼핑몰(아임웹 · 고도몰 · 메이크샵 · 식스샵 등): 사이트맵에서 */
+  try{return await searchSitemap(origin,q)}catch(e){}
   return []}
+/* 쇼핑몰마다 따로라 6곳씩 동시에 · 한 곳이 느리면 10초에서 끊고 다음으로 · 상품 정보는 6초까지만 */
 async function findOthers(name,brand,exclUrls,onProg){const origins=shopOrigins(exclUrls).slice(0,15);const q=shortQuery(name,brand)||normN(name);const found=[];let done=0;
-  const work=async o=>{try{const list=await searchShop(o,q);let best=null;for(const c of list){const sc=simName(name,c.name);if(sc>=0.5&&(!best||sc>best.score))best={...c,score:sc}}
-      if(best){let P=null;try{P=await readProduct(best.url)}catch(e){}
+  const work=async o=>{try{const list=(await withTimeout(searchShop(o,q),10000))||[];let best=null;for(const c of list){const sc=simName(name,c.name);if(sc>=0.5&&(!best||sc>best.score))best={...c,score:sc}}
+      if(best){let P=null;try{P=await withTimeout(readProduct(best.url),6000)}catch(e){}
         found.push({url:best.url,shop:(P&&P.shop&&P.shop.length<20?P.shop:shopOf(best.url)),name:(P&&P.name)||best.name,price:P?fmtPrice(P.price,P.currency):"",stock:P?P.stock:null,score:best.score})}}
     catch(e){}finally{done++;onProg&&onProg(done,origins.length,found)}};
-  const queue=[...origins];await Promise.all([0,1,2].map(async()=>{while(queue.length)await work(queue.shift())}));
+  const queue=[...origins];await Promise.all([0,1,2,3,4,5].map(async()=>{while(queue.length)await work(queue.shift())}));
   devLog({k:"ok",host:"다른 판매처 찾기",msg:`"${q}" · ${origins.length}곳 검색 · ${found.length}곳 찾음`});
   const st=shopStore(),cs=shopCands(exclUrls);
   return {origins,found:found.sort((a,b)=>b.score-a.score),q,pending:cs.filter(o=>!st.ok.includes(o)&&!st.off.includes(o)&&(!st.terms[o]||st.terms[o].result==="unknown")).length,banned:cs.filter(o=>st.terms[o]&&st.terms[o].result==="ban").length}}
@@ -807,7 +837,9 @@ async function runFind(name,brand,urls,out){if(!NATIVE){toast("다른 판매처 
   out.innerHTML='<p class="altnone"><span class="spin"></span>쇼핑몰 약관 확인 중…</p>';
   await prepShops(urls,(d,t)=>{const p=out.querySelector(".altnone");if(p)p.innerHTML=`<span class="spin"></span>쇼핑몰 약관 확인 중… ${d}/${t}`});
   out.innerHTML='<p class="altnone"><span class="spin"></span>다른 판매처 찾는 중…</p>';
-  return await findOthers(name,brand,urls,(d,t)=>{const p=out.querySelector(".altnone");if(p)p.innerHTML=`<span class="spin"></span>다른 판매처 찾는 중… ${d}/${t}`})}
+  return await findOthers(name,brand,urls,(d,t,found)=>{const prog=`<p class="altnone"><span class="spin"></span>다른 판매처 찾는 중… ${d}/${t}${found&&found.length?` · ${found.length}곳 찾음`:""}</p>`;
+    if(found&&found.length){out.innerHTML=found.slice().sort((a,b)=>b.score-a.score).map(f=>`<div class="altr"><div class="altn"><b>${escH(f.shop)}</b><small>${escH(f.name)}</small></div><span class="altp">${escH(f.price||"")}</span></div>`).join("")+prog}
+    else out.innerHTML=prog})}
 /* 기록 화면 */
 let altRes=null;
 function ensureAltBox(){if($("altBox"))return;const nv=$("naverBtn");if(!nv)return;const d=document.createElement("div");d.id="altBox";d.className="altbox";
@@ -1455,6 +1487,8 @@ async function fromShot(dataUrl){
   let r;try{r=await OCR.read({data:dataUrl})}catch(e){st.textContent="캡처의 글자를 읽지 못했어요 · 직접 적어 주세요";return}
   const im=await new Promise(ok=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>ok(null);i.src=dataUrl});
   const S=readShot(r.words,r.w||(im&&im.naturalWidth)||1080,r.h||(im&&im.naturalHeight)||2400);
+  /* 캡처 글자 안에 미리 넣어 둔 브랜드가 있으면 그걸 브랜드로 (한글만 적힌 캡처도 영문 · 공식몰을 알아요) */
+  {const sb=seedBrandIn((S.lines||[]).join(" "));if(sb&&(!S.brand||(!officialFromBR({ko:S.brand})&&!seedFind({ko:S.brand}))||brKey(S.brand)===brKey(sb.ko)||brKey(S.brand)===brKey(sb.en))){S.brand=sb.ko||sb.en;S.ens=[sb.en,...(S.ens||[])].filter(Boolean)}}
   const SRC=detectSrc((S.lines||[]).join(" ")+" "+(r.text||""));if(!S.brand&&SRC&&SRC.brand)S.brand=SRC.brand;
   devLog({k:"share",msg:"캡처: "+JSON.stringify({brand:S.brand,title:S.title,price:S.price})});
   const O=readOrder(S.lines);
@@ -1704,6 +1738,26 @@ function splitBrand(nm){nm=String(nm||"").replace(/\s*-\s*사이즈\s*&\s*후기
 function officialFromBR(b,confirmed){if(typeof BR==="undefined")return "";const keys=[b.ko,b.en].filter(Boolean);const x=BR.brands.find(r=>[r.name,...(r.aka||[])].some(n=>n&&keys.some(k=>brKey(k)===brKey(n))));
   if(!x)return "";const ls=(x.links||[]).filter(l=>!confirmed||!l.auto);const l=ls.find(l=>/공식/.test(l.label||""))||ls[0];return l?originOf(l.url):""}
 const OFF_EV={};
+/* ---------- 미리 넣어 둔 브랜드 목록(brands-seed.js) ----------
+   한글 · 영문 · 다른 이름 → 공식몰 주소. 처음 쓸 때 그 주소가 정말 그 브랜드 쇼핑몰인지 첫 화면을 한 번 열어 확인하고,
+   맞으면 내 브랜드 목록에 '공식몰'로 기억해요 (틀리면 안 써요) */
+function seedFind(b){const S=window.BRAND_SEED||[];const keys=[b.ko,b.en,...(b.ens||[])].filter(Boolean).map(brKey);if(!keys.length)return null;
+  for(const r of S){const names=[r[0],r[1],...(r[3]||[])].filter(Boolean).map(brKey);if(names.some(n=>keys.includes(n)))return {ko:r[0],en:r[1],url:r[2],aka:r[3]||[]}}return null}
+/* 캡처 글자 안에서 아는 브랜드 찾기 (긴 이름부터 · 2글자 이하 영문은 오인이 많아 빼요) */
+function seedBrandIn(text){const S=window.BRAND_SEED||[];const T=" "+String(text||"").toLowerCase().replace(/\s+/g," ")+" ";const TK=T.replace(/\s/g,"");let best=null;
+  for(const r of S)for(const n of [r[0],r[1],...(r[3]||[])].filter(Boolean)){const k=String(n).toLowerCase();if(/^[a-z0-9 .&'-]+$/.test(k)&&k.replace(/[^a-z0-9]/g,"").length<3)continue;
+    const hit=/[가-힣]/.test(k)?TK.includes(k.replace(/\s/g,"")):new RegExp("(^|[^a-z0-9])"+k.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"([^a-z0-9]|$)").test(T);
+    if(hit&&(!best||k.length>best.len))best={ko:r[0],en:r[1],url:r[2],len:k.length}}return best}
+async function seedOfficial(b){const e=seedFind(b);if(!e||!e.url)return "";const o=originOf(e.url);if(!o||noFetch(o))return "";
+  let ok={};try{ok=JSON.parse(localStorage.getItem("archive-seedok")||"{}")}catch(x){}
+  if(ok[o]===false)return "";
+  if(ok[o]!==true){let good=false;try{const html=await getText(o+"/");const d=new DOMParser().parseFromString(html,"text/html");
+      const t=(meta(d,"og:site_name","og:title")+" "+(d.title||"")+" "+((d.querySelector('meta[name="description"]')||{}).content||"")).toLowerCase().replace(/[^a-z0-9가-힣]/g,"");
+      good=[e.en,e.ko,...(e.aka||[])].filter(Boolean).some(n=>{const k=String(n).toLowerCase().replace(/[^a-z0-9가-힣]/g,"");return k.length>=2&&t.includes(k)})}catch(x){good=null}
+    if(good===null)return o; /* 잠깐 안 열리면 이번엔 후보로만 */
+    ok[o]=good;try{localStorage.setItem("archive-seedok",JSON.stringify(ok))}catch(x){}if(!good){devLog({k:"warn",host:new URL(o).hostname,msg:"브랜드 목록 주소가 맞지 않음 · "+(e.en||e.ko)});return ""}}
+  OFF_EV[o]="미리 넣어 둔 브랜드 목록 · 첫 화면 확인";rememberOfficial({ko:b.ko||e.ko,en:b.en||e.en},o,false);return o}
+window.archiveSeed={seedFind,seedBrandIn,seedOfficial};
 async function guessOfficial(b,strict){if(!b.en)return "";const slug=b.en.toLowerCase().replace(/&/g,"and").replace(/[^a-z0-9]/g,"");if(slug.length<(strict?5:3))return "";
   const cands=[`https://${slug}.co.kr`,`https://www.${slug}.co.kr`,`https://${slug}.com`,`https://www.${slug}.com`,`https://${slug}.kr`,`https://${slug}official.com`,`https://${slug}-official.com`,`https://www.${slug}-official.com`,`https://www.${slug}.co.uk`,`https://${slug}.jp`,`https://www.${slug}.net`];
   /* strict: 캡처에서 주운 영어 조각(예: ack)이면 한글 브랜드 이름까지 사이트에 있어야 인정 */
@@ -1738,7 +1792,7 @@ async function toOfficial(raw,nm,preset){const st=$("fetchStatus");const b=prese
   if(b.name&&b.name!==nm&&$("fName").value===nm)$("fName").value=b.name;
   if(!b.ko&&!b.en)return;
   st.innerHTML=`<span class="spin"></span>${escH(b.ko||b.en)} 공식몰 찾는 중…`;
-  let o=officialFromBR(b);if(!o)o=await guessOfficial(b);
+  let o=officialFromBR(b);if(!o)o=await seedOfficial(b);if(!o)o=await guessOfficial(b);
   for(const en of (b.ens||[])){if(o)break;if(!en||brKey(en)===brKey(b.en||""))continue;o=officialFromBR({en})||await guessOfficial({en,ko:b.ko},true)}
   if(o&&noFetch(o)){st.textContent=`${b.ko||b.en} 공식몰도 약관상 앱이 읽을 수 없어요 · 상품 화면을 캡처해서 공유하면 이름 · 가격 · 사진을 넣어요`;return}
   let typed=false;if(!o){o=await askOfficialUrl(b);typed=!!o}
@@ -1756,7 +1810,7 @@ async function toOfficial(raw,nm,preset){const st=$("fetchStatus");const b=prese
   $("fLink").value=best.url;await realFetch();
   const cur=$("fetchStatus").textContent;$("fetchStatus").textContent=`${OFFW}(${new URL(o).hostname.replace(/^www\./,"")})에서 가져왔어요${_conf?"":" · 브랜드 관리에서 맞는지 확인해 주세요"} · `+cur.replace(/^✓\s*/,"")}
 /* 화면 없이 공식몰에서 같은 상품 찾기 (PC에서 캡처로 담은 옷을 폰이 채울 때) — {url,conf} 또는 null · 묻는 창 없음 */
-async function findOfficialUrl(b){if(!b.ko&&!b.en)return null;let o=officialFromBR(b);if(!o)o=await guessOfficial(b);
+async function findOfficialUrl(b){if(!b.ko&&!b.en)return null;let o=officialFromBR(b);if(!o)o=await seedOfficial(b);if(!o)o=await guessOfficial(b);
   for(const en of (b.ens||[])){if(o)break;if(!en||brKey(en)===brKey(b.en||""))continue;o=officialFromBR({en})||await guessOfficial({en,ko:b.ko},true)}
   if(!o||noFetch(o))return null;const conf=officialFromBR(b,true)===o;let t=shopStore().terms[o];if(!t){try{t=await checkTerms(o)}catch(e){}}if(t&&t.result==="ban")return null;
   const base=String(b.name||"").replace(/\[.*?\]|\(.*?\)/g," ").replace(/\s+/g," ").trim();const tk=toks(base).filter(w=>!toks(b.ko||"").includes(w));
@@ -1764,6 +1818,11 @@ async function findOfficialUrl(b){if(!b.ko&&!b.en)return null;let o=officialFrom
   for(const q of qs){let list=[];try{list=await searchShop(o,q)}catch(e){}for(const c of list){const sc=Math.max(simName(b.name,c.name),simName(q,c.name));if(sc>=0.45&&(!best||sc>best.score))best={...c,score:sc}}if(best)break}
   return best?{url:best.url,conf,home:o}:null}
 window.archiveOfficial={splitBrand,guessOfficial,toOfficial,searchShop,simName,findOfficialUrl};
+/* 큰 플랫폼 링크만 있고 이름이 없던 기록: 이름(브랜드)을 적고 칸을 벗어나면 공식몰을 찾아요 (같은 이름은 한 번만) */
+{let lastQ="";document.addEventListener("focusout",e=>{if(!NATIVE||!/^(fName|fBrand)$/.test(e.target.id||""))return;if(!rec.classList.contains("on"))return;
+  const nm=($("fName").value||"").trim(),br=($("fBrand").value||"").trim();if(!nm||nameBlank()||nm.length<3)return;
+  if(!recSellers.length||!recSellers.every(x=>noFetch(x.url||"")))return;const q=br+"|"+nm;if(q===lastQ)return;lastQ=q;
+  setTimeout(()=>toOfficial(nm,nm,{...splitBrand(nm),...(br?{ko:br}:{}),name:nm}).catch(()=>{}),50)})}
 
 /* 자동으로 못 찾으면: 공식몰 안에서 검색한 화면(구글 site: 검색)을 열고, 사용자가 상품을 골라 공유 → 아카이브 */
 function offPickUrl(o,name,brand){let host=o;try{host=new URL(o).hostname.replace(/^www\./,"")}catch(e){}const q=(shortQuery(name||"",brand||"")||String(name||"")).trim();
