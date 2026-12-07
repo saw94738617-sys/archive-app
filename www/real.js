@@ -1746,7 +1746,8 @@ function seedFind(b){const S=window.BRAND_SEED||[];const keys=[b.ko,b.en,...(b.e
 /* 캡처 글자 안에서 아는 브랜드 찾기 (긴 이름부터 · 2글자 이하 영문은 오인이 많아 빼요) */
 function seedBrandIn(text){const S=window.BRAND_SEED||[];const T=" "+String(text||"").toLowerCase().replace(/\s+/g," ")+" ";const TK=T.replace(/\s/g,"");let best=null;
   for(const r of S)for(const n of [r[0],r[1],...(r[3]||[])].filter(Boolean)){const k=String(n).toLowerCase();if(/^[a-z0-9 .&'-]+$/.test(k)&&k.replace(/[^a-z0-9]/g,"").length<3)continue;
-    const hit=/[가-힣]/.test(k)?TK.includes(k.replace(/\s/g,"")):new RegExp("(^|[^a-z0-9])"+k.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"([^a-z0-9]|$)").test(T);
+    const kk=k.replace(/\s/g,"");if(/[가-힣]/.test(k)&&kk.length<2)continue;
+    const hit=/[가-힣]/.test(k)?(kk.length<=2?new RegExp("(^|[^가-힣])"+kk+"([^가-힣]|$)").test(T):TK.includes(kk)):new RegExp("(^|[^a-z0-9])"+k.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"([^a-z0-9]|$)").test(T);
     if(hit&&(!best||k.length>best.len))best={ko:r[0],en:r[1],url:r[2],len:k.length}}return best}
 async function seedOfficial(b){const e=seedFind(b);if(!e||!e.url)return "";const o=originOf(e.url);if(!o||noFetch(o))return "";
   let ok={};try{ok=JSON.parse(localStorage.getItem("archive-seedok")||"{}")}catch(x){}
