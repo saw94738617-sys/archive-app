@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>아카이브</title>
-<script>window.ARCHIVE_VERSION="0.1.161 웹";window.ARCHIVE_WEB=true;document.documentElement.classList.add("pcmode");window.ARCHIVE_GOOGLE_CLIENT="628094550104-csrvkgbh1glas2sssvhco52g6qm3bdiq.apps.googleusercontent.com";</script>
+<script>window.ARCHIVE_VERSION="0.1.167 웹";window.ARCHIVE_WEB=true;document.documentElement.classList.add("pcmode");window.ARCHIVE_GOOGLE_CLIENT="628094550104-csrvkgbh1glas2sssvhco52g6qm3bdiq.apps.googleusercontent.com";</script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Cormorant+Garamond:ital,wght@0,500;1,500&family=Noto+Sans+KR:wght@400;500;700;900&family=Noto+Serif+KR:wght@400;600&family=IBM+Plex+Mono:wght@400;600&display=swap">
 <style>
 /* Layout: mobile-first app screen. Full-bleed moving film hero with a transparent top bar (☰ 🔍 · logo · ＋ ♡), then a Pinterest-style masonry of items. Categories live in the ☰ drawer. Single look, denim-label palette. */
@@ -88,6 +88,7 @@ html.pcmode .app .masonry.ranked[data-cols="4"]{grid-template-columns:repeat(aut
 
 .linkcard{background:var(--indigo);color:var(--cream);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px}
 .lc-h b{display:block;font-size:15px}
+.pnv{padding:12px 0;border-bottom:1px solid var(--line,#2b3242)}.pnv b{font-size:15px}.pnv small{display:block;font-size:11.5px;opacity:.6;margin-top:2px}.pnv.soon{opacity:.85}.pnl{margin:8px 0 0;padding-left:18px;font-size:13.5px;line-height:1.6}.pncur{font-size:10.5px;padding:2px 7px;border-radius:999px;background:var(--rust,#e08a4a);color:#fff;margin-left:4px;vertical-align:2px}
 .shotpick{display:flex;flex-direction:column;align-items:center;gap:2px;padding:11px;border-radius:12px;border:1px dashed rgba(255,255,255,.35);cursor:pointer;font-size:14px;text-align:center}.shotpick small{font-size:11px;opacity:.7}.shotpick.flash{animation:spflash 1.2s ease 2}@keyframes spflash{50%{background:rgba(255,255,255,.18);border-style:solid}}.shotpick.drag{background:rgba(255,255,255,.08);border-style:solid}
 .lc-h small{display:block;font-size:11.5px;opacity:.75}
 .linkcard .linkrow{display:flex;gap:8px}
@@ -888,6 +889,7 @@ svg{display:block}
 .sg{margin-top:20px}
 .sg h3{margin:0 0 6px 2px;font-size:10px;letter-spacing:.22em;color:var(--orange);font-weight:700}
 .card2{background:var(--paper);border-radius:12px;box-shadow:0 1px 0 #ddd5c1;overflow:hidden}
+a.row{text-decoration:none;color:inherit}
 .row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:13px 14px;border-bottom:1px solid #eee7d6;min-height:50px;width:100%;background:none;border-left:0;border-right:0;border-top:0;text-align:left;font-size:14.5px}
 .card2>.row:last-child{border-bottom:0}
 .row .lb{display:flex;flex-direction:column;min-width:0}
@@ -1021,6 +1023,7 @@ svg{display:block}
     <button class="mi" type="button" id="openBrands">브랜드 · 편집샵 <span>→</span></button>
     <button class="mi" type="button" id="openStats">지출 통계 <span>₩</span></button>
     <button class="mi" type="button" id="openSet">설정 <span>→</span></button>
+    <button class="mi" type="button" id="openNotes">패치노트 <span id="notesVer">→</span></button>
     <button class="mi devmi" type="button" id="openDevMenu" hidden>개발자 설정 <span class="devpill">DEV</span></button>
     <div class="foot">ARCHIVE · EST. 2026<br>Photos · Fabian Bächli, Haberdoedas / Unsplash</div>
   </aside>
@@ -1089,6 +1092,8 @@ svg{display:block}
       <div class="sg"><h3>앱</h3><div class="card2">
 
         <button class="row" type="button" data-later="사진 · Fabian Bächli, Haberdoedas / Unsplash"><span class="lb">소개 · 사진 출처</span><span class="val"></span></button>
+        <a class="row" href="https://saw94738617-sys.github.io/archive-app/privacy.html" target="_blank" rel="noopener"><span class="lb">개인정보처리방침</span><span class="val">↗</span></a>
+        <a class="row" href="https://saw94738617-sys.github.io/archive-app/licenses.html" target="_blank" rel="noopener"><span class="lb">오픈소스 라이선스</span><span class="val">↗</span></a>
         <button class="row danger" type="button" data-later="시안이라 지울 기록이 없어요"><span class="lb">모든 기록 지우기</span></button>
       </div></div>
 
@@ -2099,11 +2104,18 @@ $("stBody").addEventListener("click",e=>{
 function openStats(){ST.ym=null;renderStats();const p=$("statsPanel");p.classList.add("on");p.setAttribute("aria-hidden","false");$("stBody").scrollTop=0}
 $("stBack").onclick=()=>{const p=$("statsPanel");p.classList.remove("on");p.setAttribute("aria-hidden","true")};
 $("openStats").onclick=()=>{setMenu(false);setTimeout(openStats,150)};
+/* 패치노트: 앱에 같이 들어 있는 patchnotes.json (배포 때 버전 · 날짜가 붙어요) · 특정 브랜드 이름은 안 적어요 */
+async function loadNotes(){try{const r=await fetch("patchnotes.json",{cache:"no-store"});if(!r.ok)throw 0;return await r.json()}catch(e){return null}}
+function notesHTML(N){if(!N)return '<p class="note">패치노트를 불러오지 못했어요.</p>';const ver=(typeof APP_VER!=="undefined"?APP_VER:(window.ARCHIVE_VERSION||"")).toString().replace(/\s*웹$/,"");
+  const li=a=>`<ul class="pnl">${a.map(x=>`<li>${escH(x)}</li>`).join("")}</ul>`;
+  return (N.next&&N.next.length?`<div class="pnv soon"><b>다음 업데이트 예정</b><small>3일마다 새벽 5시쯤 자동으로 나가요</small>${li(N.next)}</div>`:"")+
+    (N.releases||[]).map(r=>`<div class="pnv"><b>v${escH(r.ver)}${ver&&String(ver).includes(r.ver)?' <span class="pncur">지금 버전</span>':""}</b><small>${escH(r.date||"")}</small>${li(r.items||[])}</div>`).join("")}
+$("openNotes").onclick=()=>{setMenu(false);setTimeout(()=>openEd("패치노트",()=>{$("edBody").innerHTML='<p class="note">불러오는 중…</p>';loadNotes().then(N=>{$("edBody").innerHTML=notesHTML(N)})}),150)};
 </script>
 <script>
 /* ---------- 뒤로 가면 이전 창으로: 메뉴에서 연 화면을 닫으면 메뉴가 다시 열려요 ---------- */
 let fromMenu=false;
-["openSet","openStats","openBrands","openDevMenu"].forEach(id=>$(id).addEventListener("click",()=>{fromMenu=true},true));
+["openSet","openStats","openBrands","openDevMenu","openNotes"].forEach(id=>$(id).addEventListener("click",()=>{fromMenu=true},true));
 function backToMenu(){if(!fromMenu)return;fromMenu=false;setTimeout(()=>setMenu(true),180)}
 ["setBack","stBack","brBack","devBack"].forEach(id=>$(id).addEventListener("click",backToMenu));
 /* 메뉴에서 다른 걸 고르면(카테고리 이동, 내 옷 보기 등) 기억 지우기 */
