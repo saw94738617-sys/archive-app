@@ -39,7 +39,7 @@ import org.json.JSONObject;
 public class AlertWorker extends Worker {
     static final String PREF = "archive_watch";
     static final String CHANNEL = "alerts";
-    static final String UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36";
+    static final String UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36 ArchiveApp/1.0 (personal record app; +https://saw94738617-sys.github.io/archive-app/)";
 
     public AlertWorker(@NonNull Context c, @NonNull WorkerParameters p) { super(c, p); }
 

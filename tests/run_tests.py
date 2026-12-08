@@ -240,6 +240,7 @@ def run():
         print("앱 알아보기 · 접속 안 함")
         check("캡처한 앱 알아보기", pg.evaluate("['나의 할인가 197,210원','즉시 구매가','ZARA 코트','에이블리','올리브영 오늘드림','가격 14,910원'].map(t=>window.archiveShot.detect(t))"),
               ["musinsa", "kream", "zara", "ably", "oliveyoung", None])
+        check("robots.txt: 이 앱(ArchiveApp)만 막은 규칙도 지킴", pg.evaluate("[__robotsOk('User-agent: ArchiveApp\\nDisallow: /','/product/1'),__robotsOk('User-agent: Googlebot\\nDisallow: /','/product/1')]"), [False, True])
         check("robots.txt 규칙", pg.evaluate("[__robotsOk('User-agent: *\\nDisallow: /member/','/product/1'),__robotsOk('User-agent: *\\nDisallow: /','/p'),__robotsOk('User-agent: *\\nDisallow: /\\nAllow: /product/','/product/a')]"), [True, False, True])
         check("큰 플랫폼 링크는 접속 안 함", pg.evaluate("Promise.all(['https://www.musinsa.com/products/1','https://kream.co.kr/products/1','https://smartstore.naver.com/a/products/1','https://www.oliveyoung.co.kr/x'].map(u=>window.archiveReadProduct(u).then(()=>'읽음',e=>e.noFetch?'막음':'오류')))"),
               ["막음", "막음", "막음", "막음"])
