@@ -82,6 +82,12 @@ const uaFor=u=>/musinsa\.com|onelink\.me|page\.link|app\.link/i.test(u)?UA_PC:UA
 getText.last={};
 async function getText(url,ua){
   if(window.__testPages&&url in window.__testPages){const v=window.__testPages[url];if(v===null)throw new Error("404");return v}
+  /* 모든 쇼핑몰 주소는 robots.txt가 허용할 때만 읽어요 (검색 · 첫 화면 · 사이트맵 · 상품 페이지 모두) · robots.txt 자체와 앱이 쓰는 공개 서비스는 제외 */
+  {let u0=null;try{u0=new URL(url)}catch(e){}
+    if(u0&&!/\/robots\.txt$/i.test(u0.pathname)&&!/(^|\.)(github\.com|githubusercontent\.com|frankfurter\.app|frankfurter\.dev|googleapis\.com|jsdelivr\.net)$/i.test(u0.hostname)){
+      if(typeof noFetch==="function"&&noFetch(url)){const e=new Error("이 쇼핑몰은 앱이 읽지 않는 곳이에요");e.noFetch=true;throw e}
+      let rr=null;try{rr=await robotsRules(u0.origin)}catch(e){}
+      if(rr&&!robotsOk(rr,u0.pathname+u0.search)){const e=new Error("robots.txt로 프로그램 접근을 막아 둔 주소예요");e.noFetch=true;throw e}}}
   /* 같은 쇼핑몰에는 1.2초에 한 번만 (옷이 많아져도 쇼핑몰에 부담 · 차단 안 되게) */
   {let h="";try{h=new URL(url).hostname}catch(e){}if(h){const now=Date.now(),next=Math.max(now,(getText.last[h]||0)+1200);getText.last[h]=next;if(next>now)await new Promise(r=>setTimeout(r,next-now))}}
   if(Http){const r=await Http.get({url,headers:{"User-Agent":ua||uaFor(url),"Accept":"text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8","Accept-Language":"ko-KR,ko;q=0.9,ja;q=0.7,en;q=0.6"},responseType:"text",connectTimeout:15000,readTimeout:20000});
@@ -2090,7 +2096,7 @@ async function sendIssues(){try{await photoDiag()}catch(e){}const fresh=issueEnt
     /* Claude가 고친 목록(GitHub docs/fixed.json)을 읽어 고침 표시 */
     try{const fx=JSON.parse(await getText("https://raw.githubusercontent.com/saw94738617-sys/archive-app/main/docs/fixed.json?t="+Date.now()));
       for(const r of (fx.fixed||[])){const at=Date.parse(r.fixedAt||"")||0;if(!at)continue;
-        for(const x of map.values())if((r.key?x.key===r.key:String(x.msg||"").includes(r.msgHas||"\u0000"))&&x.last<=at&&(x.status!=="fixed"||(x.fixedAt||0)<at)){x.status="fixed";x.fixedAt=at;x.why=r.why||"";x.fixedVer=r.ver||""}}}catch(e){}
+        for(const x of map.values())if((r.hid?hashStr(String(x.key||""))===r.hid:r.key?x.key===r.key:String(x.msg||"").includes(r.msgHas||"\u0000"))&&x.last<=at&&(x.status!=="fixed"||(x.fixedAt||0)<at)){x.status="fixed";x.fixedAt=at;x.why=r.why||"";x.fixedVer=r.ver||""}}}catch(e){}
     if(fixedAt)for(const x of map.values())if(x.status!=="fixed"&&x.last<=fixedAt){x.status="fixed";x.fixedAt=fixedAt}
     let nNew=0,nAgain=0;
     for(const e of fresh){const o=map.get(e.key);if(!o){map.set(e.key,{...e,ver,status:"open"});nNew++;continue}
