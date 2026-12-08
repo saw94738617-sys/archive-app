@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>아카이브</title>
-<script>window.ARCHIVE_VERSION="0.1.167 웹";window.ARCHIVE_WEB=true;document.documentElement.classList.add("pcmode");window.ARCHIVE_GOOGLE_CLIENT="628094550104-csrvkgbh1glas2sssvhco52g6qm3bdiq.apps.googleusercontent.com";</script>
+<script>window.ARCHIVE_VERSION="0.1.168 웹";window.ARCHIVE_WEB=true;document.documentElement.classList.add("pcmode");window.ARCHIVE_GOOGLE_CLIENT="628094550104-csrvkgbh1glas2sssvhco52g6qm3bdiq.apps.googleusercontent.com";</script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Cormorant+Garamond:ital,wght@0,500;1,500&family=Noto+Sans+KR:wght@400;500;700;900&family=Noto+Serif+KR:wght@400;600&family=IBM+Plex+Mono:wght@400;600&display=swap">
 <style>
 /* Layout: mobile-first app screen. Full-bleed moving film hero with a transparent top bar (☰ 🔍 · logo · ＋ ♡), then a Pinterest-style masonry of items. Categories live in the ☰ drawer. Single look, denim-label palette. */
@@ -311,6 +311,7 @@ html.pcmode .app .masonry.ranked[data-cols="4"]{grid-template-columns:repeat(aut
 .acctme small.ok{color:#2e7d4f!important}
 .repick{display:block;width:100%;margin:8px 0 2px;padding:10px;border-radius:12px;border:1px dashed var(--line,#cfc6b0);background:transparent;color:var(--indigo);font:inherit;font-size:13px}
 .repk{display:block;width:100%;margin-bottom:8px;padding:12px;border-radius:12px;border:1px solid var(--line,#cfc6b0);background:var(--paper);color:var(--indigo);font:inherit;font-size:14px}
+.probdot{position:absolute;right:6px;top:6px;width:9px;height:9px;border-radius:50%;background:#f97316;box-shadow:0 0 0 2px rgba(255,255,255,.85);z-index:3;cursor:pointer}.probdot::after{content:"";position:absolute;inset:-10px}
 .pendchip{position:absolute;left:8px;bottom:8px;font-size:10.5px;padding:3px 8px;border-radius:999px;background:rgba(15,22,38,.72);color:#fff;z-index:2}.pendchip.miss{background:rgba(120,60,30,.8)}
 .ph2{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;line-height:1.2;padding:0 10px;word-break:break-all}.ph2 small{font-size:.48em;opacity:.65;letter-spacing:.04em}
 .pendph span{display:block;text-align:center;padding:0 12px}.pendph i{display:block;font-style:normal;font-size:22px;margin-bottom:6px}.pendph b{display:block;font-size:15px;letter-spacing:.02em;word-break:break-all}.pendph small{display:block;font-size:11px;opacity:.65;margin-top:10px;line-height:1.5;letter-spacing:0}
@@ -1598,7 +1599,7 @@ function phLabel(it,n){const nm=String(it.name||"");if(!/^링크로 담음/.test
   return `<span class="ph2"><small>링크로 담음</small>${escH((who||nm.replace(/^링크로 담음\s*·\s*/,"")).slice(0,18))}</span>`}
 function pinHTML(it){
   const wish=it.kind==="wish";
-  const _mto=(it.sellers||[]).length&&(it.sellers||[]).some(s=>s.mto)&&(it.sellers||[]).every(s=>s.mto||!(s.stock&&Object.keys(s.stock).length));const badge=(wish?`<div class="badge">WISH · ${prioNum(it.priority)}순위</div>`:"")+(it.findOff?`<div class="pendchip">📱 폰이 공식몰 찾는 중</div>`:it.offMiss?`<div class="pendchip miss">공식몰 못 찾음</div>`:"");
+  const _mto=(it.sellers||[]).length&&(it.sellers||[]).some(s=>s.mto)&&(it.sellers||[]).every(s=>s.mto||!(s.stock&&Object.keys(s.stock).length));const badge=(wish?`<div class="badge">WISH · ${prioNum(it.priority)}순위</div>`:"")+(it.findOff?`<div class="pendchip">📱 폰이 공식몰 찾는 중</div>`:it.offMiss?`<div class="pendchip miss">공식몰 못 찾음</div>`:"")+((window.archiveProblems&&window.archiveProblems(it).length)?`<span class="probdot" data-prob="${escH(String(it.id))}" role="button" aria-label="문제 있는 옷 · 이유 보기" title="${escH(window.archiveProblems(it).join(" · "))}"></span>`:"");
   const ph=it.photo&&!String(it.photo).startsWith("idb:")?(it.cut&&!it.noCut&&!String(it.cut).startsWith("idb:")&&cutOn()?`<div class="ph cutph" style="aspect-ratio:${it.ar||"4/5"}"><img loading="lazy" decoding="async" src="${escH(it.cut)}" alt="${escH(it.name)}">${badge}</div>`:`<div class="ph" style="aspect-ratio:${it.ar||"4/5"}"><img loading="lazy" decoding="async" src="${escH(it.photo)}" alt="${escH(it.name)}">${badge}</div>`)
     :it.fillPending?`<div class="ph bagph pendph"><span><i>🔗</i><b>${escH((()=>{if(it.brand)return it.brand;const u=((it.sellers||[])[0]||{}).url||"";try{const x=new URL(u),h=x.hostname.replace(/^(www|m)\./,"");const seg=(x.pathname.split("/")[1]||"");return /^(store\.kakao\.com|smartstore\.naver\.com|brand\.naver\.com)$/.test(h)&&/^[a-z0-9][a-z0-9_-]{1,40}$/i.test(seg)?seg:h.split(".")[0]}catch(e){return "링크"}})())}</b><small>${window.ARCHIVE_NATIVE&&!window.ARCHIVE_WEB?"PC에서 담은 링크<br>정보 가져오는 중…":"사진 대기 중<br>폰 앱 열면 완성"}</small></span>${badge}</div>`:`<div class="ph bagph">${phLabel(it,10)}${badge}</div>`;
   const sub=[catLabel(it.c,it.s),it.size,wish?"위시":""].filter(Boolean).map(escH).join(" · ");
