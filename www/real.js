@@ -76,8 +76,10 @@ document.addEventListener("visibilitychange",()=>{if(document.hidden)persistAll(
 window.addEventListener("pagehide",()=>persistAll());
 
 /* ---------- 2) 링크 읽기 (앱에서만) ---------- */
-const UA="Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36";
-const UA_PC="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
+/* 정체를 숨기지 않아요: 브라우저 정보 뒤에 '아카이브 앱 · 개인 기록용 · 안내 페이지'를 붙여서 쇼핑몰이 누가 읽는지 알 수 있게 */
+const UA_ID=" ArchiveApp/1.0 (personal record app; +https://saw94738617-sys.github.io/archive-app/)";
+const UA="Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36"+UA_ID;
+const UA_PC="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"+UA_ID;
 const uaFor=u=>/musinsa\.com|onelink\.me|page\.link|app\.link/i.test(u)?UA_PC:UA;
 getText.last={};
 async function getText(url,ua){
@@ -223,7 +225,7 @@ function isOfficialSeller(it,s){if(!it||!s||!s.url)return false;if(s.official)re
   try{const o=officialFromBR({ko:it.brand,en:it.brand},true);if(o&&base(new URL(o).hostname)===base(host))return true}catch(e){}
   const rec=typeof BR!=="undefined"?brFind(BR.brands,it.brand||""):null;const names=[it.brand,...((rec&&[rec.name,...(rec.aka||[])])||[])].filter(Boolean).map(brKey);
   if(names.includes(brKey(s.shop||"")))return true;const hb=host.split(".")[0].replace(/[^a-z0-9]/g,"");return b.length>=3&&/^[a-z0-9]+$/.test(b)&&(hb===b||hb===b+"official"||hb==="the"+b)}
-window.archiveIsOfficial=isOfficialSeller;window.archiveRefresh=(it,q)=>refreshItem(it,q);window.__robotsOk=(t,p)=>{const r={dis:[],allow:[]};let on=false;for(const raw of t.split(/\n/)){const m=raw.replace(/#.*/,"").trim().match(/^([A-Za-z-]+)\s*:\s*(.*)$/);if(!m)continue;const k=m[1].toLowerCase(),v=m[2].trim();if(k==="user-agent"){on=v==="*";continue}if(!on)continue;if(k==="disallow"&&v)r.dis.push(v);if(k==="allow"&&v)r.allow.push(v)}return robotsOk(r,p)};
+window.archiveIsOfficial=isOfficialSeller;window.archiveRefresh=(it,q)=>refreshItem(it,q);window.__robotsOk=(t,p)=>{const r={dis:[],allow:[]};let on=false;for(const raw of t.split(/\n/)){const m=raw.replace(/#.*/,"").trim().match(/^([A-Za-z-]+)\s*:\s*(.*)$/);if(!m)continue;const k=m[1].toLowerCase(),v=m[2].trim();if(k==="user-agent"){on=v==="*"||/^archiveapp/i.test(v);continue}if(!on)continue;if(k==="disallow"&&v)r.dis.push(v);if(k==="allow"&&v)r.allow.push(v)}return robotsOk(r,p)};
 function cafe24Stock(html){const m=html.match(/option_stock_data\s*=\s*'((?:[^'\\]|\\.)*)'/);if(!m)return null;
   try{const lit=(new Function("return '"+m[1]+"'"))();const j=JSON.parse(lit);const st={};Object.values(j).forEach(o=>{const sp=splitOpt(o.option_value_orginal||o.option_value||o.option_name||"");if(!sp)return;const k=sp.size;
       const selling=(o.is_selling||"T")==="T"&&(o.is_display||"T")!=="F";const useSt=o.use_stock===true||o.use_stock==="T";const n=+o.stock_number;
@@ -718,6 +720,8 @@ if(NATIVE&&G.on)setTimeout(()=>{uploadBackup(false).then(()=>{G.err="";saveG();i
 
 /* ---------- 10) 다른 판매처 찾기 (내가 쓰는 몰 안에서 검색) ---------- */
 const SHOPK="archive-shops";
+/* robots 규칙을 새 기준(ArchiveApp 규칙 포함)으로 다시 읽게 · 한 번만 */
+try{if(!localStorage.getItem("archive-robots2")){const v=JSON.parse(localStorage.getItem("archive-shops")||"null");if(v&&v.robots){v.robots={};localStorage.setItem("archive-shops",JSON.stringify(v))}localStorage.setItem("archive-robots2","1")}}catch(e){}
 const BIG=/(^|\.)(naver\.com|coupang\.com|musinsa\.com|29cm\.co\.kr|wconcept\.co\.kr|kream\.co\.kr|ssfshop\.com|zozo\.jp|amazon\.|rakuten\.co\.jp|google\.)/;
 function shopStore(){let v;try{v=JSON.parse(localStorage.getItem(SHOPK)||"null")}catch(e){}v=v||{};v.add=v.add||[];v.off=v.off||[];v.ok=v.ok||[];v.terms=v.terms||{};return v}
 function shopSave(v){try{localStorage.setItem(SHOPK,JSON.stringify(v))}catch(e){}}
@@ -741,7 +745,7 @@ async function robotsRules(o){const st=shopStore();st.robots=st.robots||{};const
   let r={dis:[],allow:[],at:Date.now()};try{const t=await getText(o+"/robots.txt");let on=false,seen=false;
     for(const raw of t.split(/\r?\n/)){const line=raw.replace(/#.*/,"").trim();if(!line)continue;const m=line.match(/^([A-Za-z-]+)\s*:\s*(.*)$/);if(!m)continue;const k=m[1].toLowerCase(),v=m[2].trim();
       if(k==="sitemap"&&/^https?:/.test(v)){(r.maps=r.maps||[]).push(v);continue}
-      if(k==="user-agent"){if(seen&&!on){}on=v==="*";seen=true;continue}
+      if(k==="user-agent"){if(seen&&!on){}on=v==="*"||/^archiveapp/i.test(v);seen=true;continue} /* 모두(*) 규칙 + 이 앱(ArchiveApp)만 막은 규칙 둘 다 지켜요 */
       if(!on)continue;if(k==="disallow"&&v)r.dis.push(v);if(k==="allow"&&v)r.allow.push(v)}}catch(e){}
   st.robots[o]=r;shopSave(st);return r}
 function robotsOk(r,path){const hit=(rules)=>rules.filter(p=>{const re=new RegExp("^"+p.replace(/[.+?^${}()|[\]\\]/g,"\\$&").replace(/\*/g,".*").replace(/\\\$$/,"$"));return re.test(path)}).reduce((a,p)=>Math.max(a,p.length),-1);

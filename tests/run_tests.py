@@ -240,6 +240,7 @@ def run():
         print("앱 알아보기 · 접속 안 함")
         check("캡처한 앱 알아보기", pg.evaluate("['첫째앱 할인가 197,210원','둘째앱 구매가','셋째앱 코트','넷째앱','다섯째앱 배송','가격 14,910원'].map(t=>window.archiveShot.detect(t))"),
               ["app1", "app2", "app3", "app4", "app5", None])
+        check("robots.txt: 이 앱(ArchiveApp)만 막은 규칙도 지킴", pg.evaluate("[__robotsOk('User-agent: ArchiveApp\\nDisallow: /','/product/1'),__robotsOk('User-agent: Googlebot\\nDisallow: /','/product/1')]"), [False, True])
         check("robots.txt 규칙", pg.evaluate("[__robotsOk('User-agent: *\\nDisallow: /member/','/product/1'),__robotsOk('User-agent: *\\nDisallow: /','/p'),__robotsOk('User-agent: *\\nDisallow: /\\nAllow: /product/','/product/a')]"), [True, False, True])
         check("큰 플랫폼 링크는 접속 안 함", pg.evaluate("Promise.all(['https://www.bigshop.test/products/1','https://bigshop2.test/products/1','https://bigshop3.test/a/products/1','https://www.bigshop4.test/x'].map(u=>window.archiveReadProduct(u).then(()=>'읽음',e=>e.noFetch?'막음':'오류')))"),
               ["막음", "막음", "막음", "막음"])
