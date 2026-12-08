@@ -392,6 +392,42 @@ def run():
         check("가방처럼 사이즈 없는 상품: 상품 이름 재고 → 전체 재고", sl, ["in", None, "out"])
         pg.close()
 
+        # ---- 이번 묶음: 섞인 상품 이름 재고 · 줄글 사이즈표 · 구매 화면 · 짧은 링크 · 문제 점 ----
+        pg = b.new_page()
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.goto(INDEX); pg.wait_for_timeout(900)
+        dk = pg.evaluate("""()=>[window.archiveDropNameKeys({'S':'in','B01 URBAN TRANSIT GEAR SLING BAG - PULSE L':'out'}),window.archiveDropNameKeys({'S':'in','M':'out'}),
+          window.archiveSizeless({'B01 URBAN TRANSIT GEAR SLING BAG - PULSE L':'in','B02 URBAN SLING BAG - BLACK M':'out'})]""")
+        check("상품 이름 옵션이 사이즈와 섞여도 사이즈만 · 이름 끝 'L'은 사이즈로 안 봄", dk, [{"S": "in"}, None, "in"])
+        jp = pg.evaluate("""()=>window.archiveSizeLines(['サイズ詳細','30(S) ウエスト79cm 股上26cm わたり幅35.3cm 股下80cm','32(M) ウエスト84cm 股上27cm わたり幅36.5cm 股下81cm','34(L) ウエスト89cm 股上28cm わたり幅37.8cm 股下82cm'].join('\\n'))""")
+        check("줄글 사이즈표(일본어): 한 줄에 사이즈 하나 · 한국어 항목", jp,
+              {"cols": ["30(S)", "32(M)", "34(L)"], "rows": [["허리", "79", "84", "89"], ["밑위", "26", "27", "28"], ["허벅지", "35.3", "36.5", "37.8"], ["인심", "80", "81", "82"]]})
+        ko = pg.evaluate("""()=>window.archiveSizeLines(['SIZE','SMALL 허리 39 / 기장 103 / 밑위 31 / 허벅지 33 / 밑단 23','MEDIUM 허리 41 / 기장 105 / 밑위 32 / 허벅지 34 / 밑단 24','배송은 3일 걸려요'].join('\\n'))""")
+        check("줄글 사이즈표(한국어): SMALL · MEDIUM → S · M", ko,
+              {"cols": ["S", "M"], "rows": [["허리", "39", "41"], ["기장", "103", "105"], ["밑위", "31", "32"], ["허벅지", "33", "34"], ["밑단", "23", "24"]]})
+        nope = pg.evaluate("""()=>window.archiveSizeLines(['2024 신상 30% 할인','1 배송 3일','S 사이즈 품절'].join('\\n'))""")
+        check("줄글 사이즈표: 아무 글자나 표로 안 봄", nope, None)
+        by = pg.evaluate("""()=>{const o=window.archiveOrder.read(['오프닝 봄버 ₩880,000','Size:L','수량: 1']);const o2=window.archiveOrder.read(['오프닝 봄버','₩880,000','Size:L 수량: 1']);return [o&&[o.title,o.paid,o.size],o2&&[o2.title,o2.paid,o2.size]]}""")
+        check("구매 화면 캡처(주문 글자 없이 사이즈 · 수량 · 가격) → 산 옷", by, [["오프닝 봄버", 880000, "L"], ["오프닝 봄버", 880000, "L"]])
+        sh = pg.evaluate("""async()=>{window.__testPages={'https://share.google/abc':{location:'https://shop.example.com/product/1'},'https://share.google/big':{location:'https://store.kakao.com/x/products/1'},
+            'https://share.google/srch':{location:'https://www.google.com/search?q=hello'}};
+          const a=await window.archiveResolve('https://share.google/abc');const c=await window.archiveResolve('https://share.google/big');const d=await window.archiveResolve('https://share.google/srch');
+          let blocked=false;try{await window.archiveOfficial.searchShop?0:0;delete window.__testPages;await (async()=>{throw 0})()}catch(e){}
+          return [a,c,d]}""")
+        check("공유 링크: 주소 이동만 따라가고 큰 플랫폼 · 검색 화면은 내용 안 읽음", sh,
+              ["https://shop.example.com/product/1", "https://store.kakao.com/x/products/1", "https://www.google.com/search?q=hello"])
+        nb = pg.evaluate("""()=>[window.archiveNameBlank('cettenofficial.com'),window.archiveNameBlank('링크로 담음'),window.archiveNameBlank('오프닝 봄버'),window.archiveNameBlank('A.P.C. 셔츠')]""")
+        check("쇼핑몰 주소로 저장된 이름은 빈 이름", nb, [True, True, False, False])
+        pr = pg.evaluate("""()=>{const P=window.archiveProblems;const ok={id:'p1',name:'셔츠',price:'₩1',photo:'x',sellers:[{url:'https://a.com/p',stock:{'S':'in'}}]};
+          const bad={id:'p2',name:'a.com',price:'',photo:'x',offMiss:true,sellers:[{url:'https://a.com/p',stock:{'B01 URBAN SLING BAG - GREEN':'in'}}]};
+          const odd={id:'p3',name:'셔츠',price:'₩1',photo:'x',oddAt:1,oddVer:String(window.ARCHIVE_VERSION||''),sellers:[]};const old={...odd,oddVer:'0.0.1'};
+          return [P(ok).length,P(bad).length,P(odd).length,P(old).length]}""")
+        check("문제 점: 이유 개수(정상 0 · 여러 문제 · 문제함 보낸 옷 · 업데이트 뒤엔 사라짐)", pr, [0, 4, 1, 0])
+        dot = pg.evaluate("""async()=>{const o=document.getElementById('ob');if(o)o.hidden=true;ITEMS.push({id:'dot1',kind:'wish',name:'shop.com',brand:'',c:(CATS[0]||{}).id,price:'',photo:'',sellers:[{url:'https://shop.com/p/1'}],t:Date.now(),upd:Date.now()});renderPins();await new Promise(r=>setTimeout(r,200));
+          const d=document.querySelector('.pin[data-id="dot1"] .probdot');const cs=d&&getComputedStyle(d);return [!!d,cs&&cs.backgroundColor,!!document.querySelector('.pin:not([data-id="dot1"]) .probdot')]}""")
+        check("카드 오른쪽 위 주황 점 #f97316 (문제 있는 옷만)", dot, [True, "rgb(249, 115, 22)", False])
+        pg.close()
+
         # ---- PC에서 캡처로 담은 옷: 저장 때 '폰이 공식몰 찾기' 표시 ----
         pg = b.new_page()
         pg.on("pageerror", lambda e: errs.append(str(e)))

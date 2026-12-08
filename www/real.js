@@ -88,12 +88,18 @@ async function getText(url,ua){
   {let u0=null;try{u0=new URL(url)}catch(e){}
     if(u0&&!/\/robots\.txt$/i.test(u0.pathname)&&!/(^|\.)(github\.com|githubusercontent\.com|frankfurter\.app|frankfurter\.dev|googleapis\.com|jsdelivr\.net)$/i.test(u0.hostname)){
       if(typeof noFetch==="function"&&noFetch(url)){const e=new Error("이 쇼핑몰은 앱이 읽지 않는 곳이에요");e.noFetch=true;throw e}
+      if(typeof SHORT!=="undefined"&&SHORT.test(u0.hostname)){const e=new Error("공유 링크는 진짜 주소로 바꾼 뒤 읽어요");e.noFetch=true;throw e}
       let rr=null;try{rr=await robotsRules(u0.origin)}catch(e){}
       if(rr&&!robotsOk(rr,u0.pathname+u0.search)){const e=new Error("robots.txt로 프로그램 접근을 막아 둔 주소예요");e.noFetch=true;throw e}}}
   /* 같은 쇼핑몰에는 1.2초에 한 번만 (옷이 많아져도 쇼핑몰에 부담 · 차단 안 되게) */
   {let h="";try{h=new URL(url).hostname}catch(e){}if(h){const now=Date.now(),next=Math.max(now,(getText.last[h]||0)+1200);getText.last[h]=next;if(next>now)await new Promise(r=>setTimeout(r,next-now))}}
   if(Http){const r=await Http.get({url,headers:{"User-Agent":ua||uaFor(url),"Accept":"text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8","Accept-Language":"ko-KR,ko;q=0.9,ja;q=0.7,en;q=0.6"},responseType:"text",connectTimeout:15000,readTimeout:20000});
-    if(r.status>=400)throw new Error("HTTP "+r.status);return typeof r.data==="string"?r.data:JSON.stringify(r.data)}
+    if(r.status>=400)throw new Error("HTTP "+r.status);
+    /* 주소가 다른 곳으로 넘어갔으면 도착한 곳도 같은 규칙(큰 플랫폼 · robots.txt)으로 확인 · 안 되면 받은 내용은 버려요 */
+    if(r.url&&r.url!==url){let f=null;try{f=new URL(r.url)}catch(e){}
+      if(f&&(typeof noFetch==="function"&&noFetch(r.url)||/(^|\.)google\.[a-z.]+$/i.test(f.hostname)&&!/googleapis/.test(f.hostname))){const e=new Error("이 쇼핑몰은 앱이 읽지 않는 곳이에요");e.noFetch=true;throw e}
+      if(f&&/^https?:$/.test(f.protocol)){let rr=null;try{rr=await robotsRules(f.origin)}catch(e){}if(rr&&!robotsOk(rr,f.pathname+f.search)){const e=new Error("robots.txt로 프로그램 접근을 막아 둔 주소예요");e.noFetch=true;throw e}}}
+    return typeof r.data==="string"?r.data:JSON.stringify(r.data)}
   const r=await fetch(url);if(!r.ok)throw new Error("HTTP "+r.status);return await r.text()}
 async function getImageBlob(url){
   if(Http){const r=await Http.get({url,headers:{"User-Agent":UA,"Referer":url},responseType:"blob",connectTimeout:15000,readTimeout:25000});
@@ -113,7 +119,7 @@ function parseLD(doc){const out=[];doc.querySelectorAll('script[type="applicatio
 function meta(doc,...names){for(const n of names){const el=doc.querySelector(`meta[property="${n}"],meta[name="${n}"],meta[itemprop="${n}"]`);if(el&&el.content)return clean(el.content)}return ""}
 
 function findChart(doc){
-  const SZ=/^(XX?S|XX?L|XXXL|[SML]|FREE|F|\d{1,3}(\.\d)?|[0-9]{2}\/[0-9]{2}|US ?\d+(\.5)?|EU ?\d+|JP ?\d+)$/i,LB=/(총장|기장|어깨|가슴|소매|허리|엉덩이|힙|허벅지|밑위|밑단|발|길이|너비|폭|높이|width|length|chest|shoulder|sleeve|waist|hip|thigh|rise|hem|inseam|着丈|総丈|肩幅|身幅|袖丈|ウエスト|ヒップ|股上|股下|ワタリ|裾幅|足長)/i;
+  const SZ=/^(XX?S|XX?L|XXXL|[SML]|FREE|F|\d{1,3}(\.\d)?|[0-9]{2}\/[0-9]{2}|US ?\d+(\.5)?|EU ?\d+|JP ?\d+)$/i,LB=/(총장|기장|어깨|가슴|소매|허리|엉덩이|힙|허벅지|밑위|밑단|발|길이|너비|폭|높이|width|length|chest|shoulder|sleeve|waist|hip|thigh|rise|hem|inseam|着丈|総丈|肩幅|身幅|袖丈|ウエスト|ウェスト|ヒップ|股上|股下|ワタリ|わたり|裾幅|足長)/i;
   /* 사이즈마다 표가 따로 있는 쇼핑몰: '5' 글자 + [가슴 단면|59][총장|71] 표, '6' + 표 … → 하나로 합쳐요 */
   {const kv=[];const near=t=>{const c=t.querySelector("caption");if(c&&SZ.test(clean(c.textContent)))return clean(c.textContent);
       let el=t;for(let up=0;up<3&&el;up++){let p=el.previousElementSibling;for(let i=0;i<4&&p;i++,p=p.previousElementSibling){const x=clean(p.textContent);if(x&&x.length<=12){const m=x.match(/^(?:SIZE|사이즈)?\s*[:.]?\s*(\S+)$/i);if(m&&SZ.test(m[1]))return m[1]}if(x)break}el=el.parentElement}return ""};
@@ -170,7 +176,22 @@ function chartFromLines(txt,SZ,LB){
     const sz=m[1].toUpperCase();if(!SZ.test(sz))continue;const got={};
     for(const pt of m[2].split(/\s*[\/|,]\s*/)){const q=pt.match(/^([^\d]{1,12}?)\s*:?\s*([\d.]+)\s*(cm|mm)?$/i);if(q&&LB.test(q[1]))got[q[1].trim()]=q[2]}
     if(Object.keys(got).length<2||by[sz])continue;by[sz]=got;cols.push(sz);Object.keys(got).forEach(l=>{if(!labels.includes(l))labels.push(l)})}
+  if(cols.length>=2)return {cols,rows:labels.map(l=>[l,...cols.map(c=>by[c][l]||"")])};
+  return chartFromSizeLines(ls)}
+/* 한 줄에 사이즈 하나: '30(S) ウエスト79cm 股上26cm わたり幅35.3cm 股下80cm' · 'SMALL 허리 39 / 기장 103 / 밑위 31'
+   줄 맨 앞이 사이즈이고 뒤에 '치수 이름 숫자'가 둘 이상이면 사이즈표로 모아요 · 일본어 · 영어 치수 이름은 한국어로 */
+const LB_KO=[[/ウエスト|ウェスト|waist/i,"허리"],[/股上|\brise\b/i,"밑위"],[/わたり|ワタリ|渡り|thigh/i,"허벅지"],[/股下|inseam/i,"인심"],[/裾幅|\bhem\b|leg ?opening/i,"밑단"],[/着丈|総丈|body ?length|^length$|^total ?length$/i,"총장"],[/身幅|chest|bust|pit ?to ?pit/i,"가슴"],[/肩幅|shoulder/i,"어깨"],[/袖丈|sleeve/i,"소매"],[/ヒップ|\bhips?\b/i,"엉덩이"]];
+function lbKo(l){l=String(l||"").replace(/[\s:：]+$/,"").trim();if(/[가-힣]/.test(l))return l;for(const [re,ko] of LB_KO)if(re.test(l))return ko;return l}
+function chartFromSizeLines(ls){const LBL=/(총장|기장|어깨|가슴|소매|허리|엉덩이|힙|허벅지|밑위|밑단|인심|길이|너비|폭|높이|width|length|chest|shoulder|sleeve|waist|hip|thigh|rise|hem|inseam|着丈|総丈|肩幅|身幅|袖丈|ウエスト|ウェスト|ヒップ|股上|股下|わたり|ワタリ|渡り|裾幅)/i;
+  const SZW={"XXSMALL":"XXS","XSMALL":"XS","X-SMALL":"XS","SMALL":"S","MEDIUM":"M","LARGE":"L","XLARGE":"XL","X-LARGE":"XL","XXLARGE":"XXL","XX-LARGE":"XXL"};
+  const by={},cols=[],labels=[];
+  for(const ln of ls){const m=ln.match(/^[-•·*]?\s*(?:SIZE\s*)?((?:XX?-?)?(?:SMALL|LARGE)|MEDIUM|XX?S|XX?L|XXXL|[2-4]XL|[SML]|FREE|F|\d{1,3}(?:\.\d)?)(\s*[\(（][A-Z0-9]{1,4}[\)）])?(?:\s*(?:사이즈|SIZE))?\s*[:：]?\s+(.+)$/i);if(!m)continue;
+    let sz=m[1].toUpperCase();sz=SZW[sz]||sz;if(m[2])sz+=m[2].replace(/\s+/g,"").replace("（","(").replace("）",")").toUpperCase();
+    const got={};let n=0;const re=/([^\d\/|,:：;]{1,14}?)\s*[:：]?\s*(\d+(?:\.\d+)?)\s*(?:cm|mm|センチ)?/gi;let q;
+    while((q=re.exec(m[3]))){const lab=q[1].replace(/^[\s\-·•/|,]+|[\s\-]+$/g,"").trim();if(!lab||!LBL.test(lab))continue;const k=lbKo(lab);if(!(k in got)){got[k]=q[2];n++}}
+    if(n<2||by[sz])continue;by[sz]=got;cols.push(sz);Object.keys(got).forEach(l=>{if(!labels.includes(l))labels.push(l)})}
   if(cols.length<2)return null;return {cols,rows:labels.map(l=>[l,...cols.map(c=>by[c][l]||"")])}}
+window.archiveSizeLines=t=>chartFromSizeLines(String(t).split("\n").map(x=>x.replace(/\s+/g," ").trim()).filter(Boolean));
 function docText(doc){const b=doc.body;if(!b)return "";const c=b.cloneNode(true);c.querySelectorAll("script,style,noscript").forEach(x=>x.remove());
   c.querySelectorAll("br,p,div,li,tr,h1,h2,h3,h4,h5,h6").forEach(x=>x.after(doc.createTextNode("\n")));return c.textContent}
 
@@ -249,8 +270,13 @@ async function shopifyData(url,html){if(!/cdn\.shopify\.com|Shopify\.theme|shopi
 
 /* 옵션 이름이 사이즈가 아니라 상품 이름 · 모델명인 재고(가방 등) → 전체 재고 "in"/"out" · 사이즈 재고면 null
    (폰 배경 재고 확인도 같은 기준 · 얼리뮤 가방처럼 상품 이름이 사이즈 자리에 들어가지 않게) */
-function sizelessWhole(stock){const ks=Object.keys(stock||{});if(!ks.length)return null;const sizeLike=k=>/^(XX?S|XX?L|XXXL|[2-4]XL|[SML]|FREE|F|ONE ?SIZE|O\/S|\d{1,3}(\.\d)?|US ?\d+(\.5)?|EU ?\d+|UK ?\d+(\.5)?|JP ?\d+)$/i.test(sizeKey(k));
+function sizelessWhole(stock){const ks=Object.keys(stock||{});if(!ks.length)return null;const sizeLike=k=>!(String(k).trim().length>12||/\s.*\s/.test(String(k).trim()))&&/^(XX?S|XX?L|XXXL|[2-4]XL|[SML]|FREE|F|ONE ?SIZE|O\/S|\d{1,3}(\.\d)?|US ?\d+(\.5)?|EU ?\d+|UK ?\d+(\.5)?|JP ?\d+)$/i.test(sizeKey(k));
   if(ks.every(k=>!sizeLike(k))&&ks.some(k=>k.length>8||/\s.*\s/.test(k)))return ks.some(k=>stock[k]==="in")?"in":"out";return null}
+/* 사이즈 사이에 상품 이름 같은 긴 옵션이 섞인 경우(가방 · 소품): 사이즈처럼 생긴 것만 남겨요 → 바뀌었으면 새 재고, 아니면 null */
+function dropNameKeys(stock){const ks=Object.keys(stock||{});if(ks.length<2)return null;const sizeLike=k=>!(String(k).trim().length>12||/\s.*\s/.test(String(k).trim()))&&/^(XX?S|XX?L|XXXL|[2-4]XL|[SML]|FREE|F|ONE ?SIZE|O\/S|\d{1,3}(\.\d)?|US ?\d+(\.5)?|EU ?\d+|UK ?\d+(\.5)?|JP ?\d+)$/i.test(sizeKey(k));
+  const good=ks.filter(sizeLike),bad=ks.filter(k=>!sizeLike(k)&&(k.length>8||/\s.*\s/.test(k)));if(!good.length||!bad.length)return null;
+  const o={};for(const k of ks)if(!bad.includes(k))o[k]=stock[k];return o}
+window.archiveDropNameKeys=dropNameKeys;
 async function readProduct(url){
   const html=await getText(url);const doc=new DOMParser().parseFromString(html,"text/html");
   const P={url,name:"",brand:"",price:null,currency:"",images:[],stock:null,chart:null,shop:"",src:[]};
@@ -280,7 +306,7 @@ async function readProduct(url){
   if(!P.stock){const os=optionStock(doc);if(os){P.stock=os;P.src.push("옵션 품절 표시")}}
   if(!P.stock){const ss=scriptStock(html);if(ss){P.stock=ss;P.src.push("페이지 상품 데이터")}}
   /* 옵션이 사이즈가 아니라 상품 이름 · 모델명인 경우(가방 등): 사이즈 재고 대신 '전체 재고'로 */
-  if(P.stock){const sw=sizelessWhole(P.stock);if(sw){P.whole=sw;delete P.stock;P.src.push("사이즈 없는 상품")}}
+  if(P.stock){const sw=sizelessWhole(P.stock);if(sw){P.whole=sw;delete P.stock;P.src.push("사이즈 없는 상품")}else{const d=dropNameKeys(P.stock);if(d)P.stock=d}}
   /* 주문 제작(커스텀 · 오더메이드): 재고 개념이 없는 상품 */
   try{const d2=doc.cloneNode(true);d2.querySelectorAll("script,style,noscript,footer,header,nav").forEach(n=>n.remove());const bt=clean(d2.body?d2.body.textContent:"");
     if(!P.stock&&/주문\s*(과|후|시|즉시|하시면|이\s*들어오면)?\s*(동시에|바로)?\s*제작(?!\s*(은|이)?\s*(불가|안\s*돼|안\s*됩|하지\s*않))|주문\s*제작(?!\s*(은|이)?\s*(불가|안\s*돼|안\s*됩|하지\s*않))|제작(이|에)?\s*(되며|됩니다|들어가|기간|소요)|\d+\s*(주|일|영업일)\s*(정도|가량|이상)?\s*(소요|걸립)|커스텀\s*(오더|제작|부츠|슈즈)?|오더\s*메이드|수\s*제작|비스포크|made[\s-]*to[\s-]*order|bespoke|custom\s*order|\bMTO\b/i.test(bt+" "+P.name)){P.mto=true;P.src.push("주문 제작")}
@@ -412,17 +438,21 @@ document.addEventListener("click",async e=>{
 /* 재고 다시 확인 */
 /* 빈 칸 채우기 (PC에서 담은 옷 · 반쯤 채워진 옷): '지금 확인' · 폰 자동 채우기가 같이 써요
    이름(비었거나 '링크로 담음') · 브랜드 · 대표 사진 · 가격 · 사이즈표 · 카테고리 추정 · '채울 것' 표시 */
+/* 이름이 비었거나 '링크로 담음' · 쇼핑몰 주소(예: shop.com)로 저장된 경우는 빈 이름으로 봐요 */
+function nameIsBlank(nm){nm=String(nm||"").trim();return !nm||/^링크로 담음/.test(nm)||/^(https?:\/\/)?(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)+\/?$/i.test(nm)}
+window.archiveNameBlank=nameIsBlank;
 function fillBlanks(it,P,s){let ch=false;if(it.offMiss&&s&&s.url){delete it.offMiss;ch=true}
-  if(P.name&&(!String(it.name||"").trim()||/^링크로 담음/.test(it.name||""))){it.name=clean(P.name);ch=true}
+  if(P.name&&nameIsBlank(it.name)&&!nameIsBlank(P.name)){it.name=clean(P.name);ch=true}
   if(P.brand&&!String(it.brand||"").trim()){it.brand=brandTail(P.brand);ch=true}
   if(!it.photo&&P.images&&P.images[0]){it.photo=P.images[0];ch=true}
   if(!String(it.price||"").trim()&&P.price!=null){const fp=fmtPrice(P.price,P.currency);if(fp){it.price=fp;ch=true}}
   if(!it.chart&&P.chart&&P.chart.rows&&P.chart.rows.length){it.chart=P.chart;ch=true}
-  if(it.catGuess&&typeof CAT_GUESS!=="undefined"&&it.name&&!/^링크로 담음/.test(it.name)){const g=CAT_GUESS.find(([id,re])=>CATS.some(c=>c.id===id)&&re.test(it.name));if(g){it.c=g[0];const sb=g[2].find(([sid,re])=>re.test(it.name));it.s=sb?sb[0]:""}delete it.catGuess;ch=true}
+  if(it.catGuess&&typeof CAT_GUESS!=="undefined"&&it.name&&!nameIsBlank(it.name)){const g=CAT_GUESS.find(([id,re])=>CATS.some(c=>c.id===id)&&re.test(it.name));if(g){it.c=g[0];const sb=g[2].find(([sid,re])=>re.test(it.name));it.s=sb?sb[0]:""}delete it.catGuess;ch=true}
   if(s&&!s.shop&&P.shop){s.shop=P.shop;ch=true}
   if(it.fillPending&&P.name){it.fillPending=false;ch=true}
   if(ch)it.upd=Date.now();return ch}
 async function refreshItem(it,quiet){
+  try{await fixShortSellers(it)}catch(e){}
   const res=[];for(const s of (it.sellers||[])){try{const P=await readProduct(s.url);
       if(!P.stock&&!P.whole&&!P.stockBy&&!P.mto){let h="";try{h=new URL(s.url).hostname}catch(e){}devLog({k:"fail",host:h,url:s.url,msg:"재고 사이즈 못 읽음 · "+String(it.name||"").slice(0,30)})}
       /* 공식몰이 기준: 위시 가격 · 사이즈표를 공식몰 값으로 맞춰요 */
@@ -445,7 +475,7 @@ async function refreshItem(it,quiet){
         if(P.currency&&!/KRW/i.test(P.currency)&&P.price!=null){try{const fx=await fxRates();const code=String(P.currency).toUpperCase();if(fx.r[code]){P.price=window.archiveFx.conv(+P.price,code,"KRW",fx.r);P.currency="KRW";s.note="해외 공식몰 가격을 원화로 바꿨어요"}}catch(e){}}}
       if(isOfficialSeller(it,s)){const fp=fmtPrice(P.price,P.currency);if(fp&&it.kind==="wish"&&it.price!==fp){it.price=fp;it.upd=Date.now()}
         if(P.chart&&P.chart.rows&&P.chart.rows.length&&(!it.chart||it.chartGen||it.chartSrc!=="official")){it.chart=P.chart;it.chartGen=false;it.chartSrc="official";it.upd=Date.now()}}const before={...(s.stock||{})},bp=s.price;
-      const wasClosed=s.closed;if(P.mto){s.mto=true;s.closed=!!P.closed}if(s.mto&&!quiet&&wasClosed!==undefined&&wasClosed!==s.closed)toast(`${s.shop}: ${s.closed?"주문이 마감됐어요":"주문이 다시 열렸어요"}`);s.price=fmtPrice(P.price,P.currency)||s.price;if(P.stockBy){s.stockBy=P.stockBy;if(P.colors&&!it.optColors)it.optColors=P.colors}if(P.stock||P.stockBy)s.stock=stockFor(P,it.optColor)||P.stock;else if(P.whole){delete s.stock;delete s.stockBy}if(P.whole)s.whole=P.whole;s.checked=stamp();s.ckAt=Date.now();s.warn=P.whole==="out"?"품절로 표시돼요":"";res.push({s,before,bp,ok:true})}
+      const wasClosed=s.closed;if(P.mto){s.mto=true;s.closed=!!P.closed}if(s.mto&&!quiet&&wasClosed!==undefined&&wasClosed!==s.closed)toast(`${s.shop}: ${s.closed?"주문이 마감됐어요":"주문이 다시 열렸어요"}`);s.price=fmtPrice(P.price,P.currency)||s.price;if(P.stockBy){s.stockBy=P.stockBy;if(P.colors&&!it.optColors)it.optColors=P.colors}if(P.stock||P.stockBy){s.stock=stockFor(P,it.optColor)||P.stock;const d=dropNameKeys(s.stock);if(d)s.stock=d}else if(P.whole){delete s.stock;delete s.stockBy}if(P.whole)s.whole=P.whole;s.checked=stamp();s.ckAt=Date.now();s.warn=P.whole==="out"?"품절로 표시돼요":"";res.push({s,before,bp,ok:true})}
     catch(e){res.push({s,ok:false})}}
   if(!quiet){const ok=res.filter(r=>r.ok).length;toast(ok?`${ok}곳 확인했어요 · ${stamp()}`:"판매처 페이지를 읽지 못했어요")}
   return res}
@@ -1219,21 +1249,44 @@ if(NATIVE&&AppP)AppP.addListener("resume",()=>setTimeout(syncSoon,800));
 
 /* ---------- 19) 공유 문구 · 짧은 링크 · 무신사 ---------- */
 function pickUrl(t){t=String(t||"").trim();const m=t.match(/https?:\/\/[^\s<>"'`)\]]+/i);if(m)return m[0].replace(/[.,!?。]+$/,"");if(/^(www\.|m\.)?[a-z0-9-]+(\.[a-z0-9-]+)+\/\S*/i.test(t))return "https://"+t;return t}
-const SHORT=/(^|\.)(onelink\.me|page\.link|app\.link|naver\.me|bit\.ly|han\.gl|me2\.kr|url\.kr|vo\.la|t\.co|lnk\.to|abr\.ge|link\.musinsa\.com|musinsa\.link|kko\.to)$/i;
+const SHORT=/(^|\.)(onelink\.me|page\.link|app\.link|naver\.me|bit\.ly|han\.gl|me2\.kr|url\.kr|vo\.la|t\.co|lnk\.to|abr\.ge|link\.musinsa\.com|musinsa\.link|kko\.to|share\.google|goo\.gl|g\.co|search\.app)$/i;
 function musinsaId(u){const m=String(u).match(/musinsa\.com\/(?:[a-z]{2}\/)?(?:products|app\/goods|goods)\/(\d+)/i);return m?m[1]:""}
 function canon(u){const id=musinsaId(u);if(id)return "https://www.musinsa.com/products/"+id;return u}
+/* 짧은 링크 · 공유 링크(share.google 등): 주소 이동(리다이렉트)만 한 칸씩 따라가요.
+   도착 주소가 앱이 읽지 않는 큰 플랫폼 · 검색 화면이면 그 페이지 내용은 읽지 않고 주소만 써요 */
+const GSEARCH=/(^|\.)google\.[a-z.]+$/i;
+function hdrOf(r,k){const h=(r&&r.headers)||{};for(const x in h)if(x.toLowerCase()===k)return h[x];return ""}
+function unwrapGoogle(u){try{const x=new URL(u);if(!GSEARCH.test(x.hostname))return u;for(const k of ["url","q","u","link"]){const v=x.searchParams.get(k);if(v&&/^https?:\/\//i.test(v))return v}}catch(e){}return u}
+async function hopResolve(u){let cur=u,body="";
+  for(let i=0;i<6;i++){let h="";try{h=new URL(cur).hostname}catch(e){break}
+    if(i>0){cur=unwrapGoogle(cur);try{h=new URL(cur).hostname}catch(e){break}
+      if(noFetch(cur)||GSEARCH.test(h)||!SHORT.test(h))return {url:cur,body:""}}
+    if(window.__testPages&&cur in window.__testPages){const v=window.__testPages[cur];if(v&&typeof v==="object"&&v.location){cur=absUrl(v.location,cur);continue}return {url:cur,body:typeof v==="string"?v:""}}
+    let r=null;
+    if(Http)r=await Http.get({url:cur,headers:{"User-Agent":UA_PC},responseType:"text",disableRedirects:true,connectTimeout:15000,readTimeout:20000});
+    else{const f=await fetch(cur);r={status:f.status,url:f.url,data:await f.text(),headers:{}}}
+    const loc=hdrOf(r,"location");
+    if(r.status>=300&&r.status<400&&loc){cur=absUrl(loc,cur);continue}
+    /* 기기에서 주소 이동을 이미 따라간 경우: 도착 주소만 확인하고, 큰 플랫폼이면 받은 내용은 버려요 */
+    const fin=r.url&&/^https?:/.test(r.url)?r.url:cur;
+    if(fin!==cur&&(noFetch(fin)||!SHORT.test((()=>{try{return new URL(fin).hostname}catch(e){return ""}})())))return {url:unwrapGoogle(fin),body:""};
+    body=typeof r.data==="string"?r.data:"";return {url:fin,body}}
+  return {url:cur,body}}
 async function resolveLink(u){u=canon(u);let host="";try{host=new URL(u).hostname}catch(e){return u}
   if(!SHORT.test(host))return u;
   let finalUrl="",body="";
-  try{if(window.__testPages&&u in window.__testPages){body=window.__testPages[u]||""}
-    else if(Http){const r=await Http.get({url:u,headers:{"User-Agent":UA_PC},responseType:"text",connectTimeout:15000,readTimeout:20000});finalUrl=r.url||"";body=typeof r.data==="string"?r.data:""}
-    else{const r=await fetch(u);finalUrl=r.url;body=await r.text()}}catch(e){devLog({k:"fail",host,url:u,msg:"짧은 링크 풀기: "+(e.message||e)})}
+  try{const r=await hopResolve(u);finalUrl=r.url||"";body=r.body||""}catch(e){devLog({k:"fail",host,url:u,msg:"짧은 링크 풀기: "+(e.message||e)})}
   const hay=[finalUrl,body,(()=>{try{return decodeURIComponent(body)}catch(e){return ""}})()].join(" ");
   const id=musinsaId(hay);if(id)return "https://www.musinsa.com/products/"+id;
   const dp=hay.match(/af_web_dp=([^&"'\s]+)/);if(dp){try{return canon(decodeURIComponent(dp[1]))}catch(e){}}
   if(finalUrl&&/^https?:/.test(finalUrl)&&!SHORT.test(new URL(finalUrl).hostname))return canon(finalUrl);
   const og=body.match(/property=["']og:url["'][^>]*content=["']([^"']+)/i);if(og)return canon(og[1]);
   return u}
+window.archiveResolve=resolveLink;
+/* 저장된 판매처 중 짧은 링크 · 공유 링크를 진짜 주소로 바꿔요 (폰에서 · 옷마다 한 번) */
+async function fixShortSellers(it){let ch=false;for(const s of (it.sellers||[])){let h="";try{h=new URL(s.url).hostname}catch(e){continue}if(!SHORT.test(h))continue;
+    let v="";try{v=await resolveLink(s.url)}catch(e){}if(v&&v!==s.url){let h2="";try{h2=new URL(v).hostname}catch(e){}if(h2&&!SHORT.test(h2)){s.url=v;if(!s.shop||SHORT.test(String(s.shop).replace(/^www\./,""))||/google/i.test(s.shop))s.shop=noFetchShop(v)||h2.replace(/^www\.|^m\./,"");ch=true}}}
+  if(ch)it.upd=Date.now();return ch}
 /* 약관에서 자동 수집을 금지한 사이트: 앱이 페이지에 접속하지 않아요 (링크 · 공유 문구의 이름만 저장) */
 /* 약관 · robots로 자동 접근을 막는 큰 쇼핑 앱 · 플랫폼: 앱이 접속하지 않고 링크 · 공유 문구 · 캡처만 써요 */
 const NOFETCH=/(^|\.)(kakao\.com|musinsa\.com|29cm\.co\.kr|msscdn\.net|kream\.co\.kr|fruitsfamily\.com|ssfshop\.com|shein\.com|shein\.co\.kr|naver\.com|naver\.me|daangn\.com|pinterest\.com|pinterest\.co\.kr|pin\.it|cosmos\.so|nike\.com|adidas\.co\.kr|adidas\.com|zara\.com|uniqlo\.com|goodwearmall\.com|theshopyohjiyamamoto\.com|theshopyohjiyamamoto\.jp|croket\.co\.kr|a-bly\.com|zigzag\.kr|queenit\.kr|4910\.kr|wconcept\.co\.kr|brandi\.co\.kr|posty\.kr|sivillage\.com|thehandsome\.com|lfmall\.co\.kr|kolonmall\.com|hm\.com|cos\.com|mango\.com|spao\.com|oliveyoung\.co\.kr|hwahae\.co\.kr|kurly\.com|chicor\.com|amoremall\.com|innisfree\.com|daisomall\.co\.kr)$/i;
@@ -1452,22 +1505,25 @@ const SRC_APPS=[
 const ORDER_KEY=/주문\s*번호|주문\s*일(자|시)?|주문\s*상세|주문\s*내역|결제\s*(금액|수단|완료|정보)|구매\s*확정|배송\s*(완료|중|준비)|주문\s*완료|order\s*(no|number|date|details?)/ig;
 const PII_LINE=/받는\s*(분|사람)|수령인|수취인|주문자|구매자|주소|우편\s*번호|연락처|휴대\s*폰|핸드폰|전화|010[-\s.]?\d{3,4}|\d{2,3}-\d{3,4}-\d{4}|배송지|배송\s*메모|요청\s*사항|이메일|@|공동\s*현관|카드\s*번호|\*{3,}|님$/;
 function readOrder(lines){const L0=(lines||[]).map(x=>String(x||"").trim()).filter(Boolean);const all=L0.join("\n");
-  const hits=new Set((all.match(ORDER_KEY)||[]).map(x=>x.replace(/\s/g,"").slice(0,4)));if(hits.size<2)return null;
+  const hits=new Set((all.match(ORDER_KEY)||[]).map(x=>x.replace(/\s/g,"").slice(0,4)));
+  /* 구매(결제) 화면: 주문 글자는 없어도 '사이즈/옵션:' + '수량' + 가격이 같이 있으면 산 옷으로 봐요 */
+  const buy=/수량\s*[:：]?\s*\d/.test(all)&&/(^|\n|\s)(size|사이즈|옵션|색상|컬러|color)\s*[:：]/i.test(all)&&/[₩￦]\s*\d|\d[\d,]*\s*원/.test(all);
+  if(hits.size<2&&!buy)return null;
   const L=L0.filter(t=>!PII_LINE.test(t));const o={date:"",no:"",paid:null,option:"",size:"",color:"",title:""};
   const dm=t=>{const m=t.match(/(20\d\d)\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})/);return m?`${m[1]}-${m[2].padStart(2,"0")}-${m[3].padStart(2,"0")}`:""};
   {const dl=L.find(t=>/주문|결제|order/i.test(t)&&dm(t))||L.find(t=>dm(t));if(dl)o.date=dm(dl)}
   {const i=L.findIndex(t=>/주문\s*번호|order\s*(no|number)/i.test(t));if(i>=0){const m=(L[i].replace(/주문\s*번호|order\s*(no|number)\.?/ig," ")+" "+(L[i+1]||"")).match(/([A-Z0-9][A-Z0-9\-]{5,})/i);if(m)o.no=m[1]}}
-  const amt=t=>{const m=t.replace(/\s/g,"").match(/(\d{1,3}(?:,\d{3})+|\d{4,})원/);return m?+m[1].replace(/,/g,""):null};
+  const amt=t=>{const x=t.replace(/\s/g,"");const m=x.match(/(\d{1,3}(?:,\d{3})+|\d{4,})원/)||x.match(/[₩￦](\d{1,3}(?:,\d{3})+|\d{4,})/);return m?+m[1].replace(/,/g,""):null};
   {const keys=[/최종\s*결제/,/총\s*결제/,/결제\s*금액/,/실\s*결제/,/결제\s*완료/,/상품\s*금액/,/판매\s*가/];
     for(const re of keys){const i=L.findIndex(t=>re.test(t));if(i>=0){const v=amt(L[i])??amt(L[i+1]||"");if(v){o.paid=v;break}}}
     if(o.paid==null){const vs=L.map(amt).filter(v=>v!=null);if(vs.length)o.paid=Math.max(...vs)}}
   {const oi=L.findIndex(t=>/^(옵션|선택\s*옵션|사이즈|size|색상|컬러|color)\s*[:：]?/i.test(t)||/[가-힣A-Za-z0-9]\s*\/\s*[A-Za-z0-9가-힣]/.test(t)&&t.length<40&&!amt(t)&&!dm(t));
-    if(oi>=0){o.option=L[oi].replace(/^(선택\s*)?옵션\s*[:：]?\s*/,"").trim();
+    if(oi>=0){o.option=L[oi].replace(/^(선택\s*)?옵션\s*[:：]?\s*/,"").replace(/\s*수량\s*[:：]?.*$/,"").trim();
       const parts=o.option.split(/\s*[\/,|]\s*/).map(x=>x.replace(/^(사이즈|size|색상|컬러|color)\s*[:：]?\s*/i,"").trim()).filter(Boolean);
       const SZ=/^(XXS|XS|S|M|L|XL|XXL|XXXL|[2-4]XL|FREE|F|ONE\s*SIZE|OS|\d{2,3}(\.\d)?|[0-9]|\d{2}\s*(inch|인치)?)$/i;
       const sz=parts.find(x=>SZ.test(x));if(sz)o.size=sz.toUpperCase().replace(/\s+/g," ");const cl=parts.find(x=>x!==sz&&/[가-힣A-Za-z]/.test(x)&&!/수량|개$/.test(x));if(cl)o.color=cl;
       /* 상품 이름: 옵션 바로 위에서 가격 · 날짜 · 주문 글자가 아닌 줄 */
-      for(let j=oi-1;j>=Math.max(0,oi-3);j--){const t=L[j];if(t.length>=4&&/[가-힣A-Za-z]{2}/.test(t)&&!amt(t)&&!dm(t)&&!ORDER_KEY.test(t)&&!/배송|교환|반품|리뷰|후기|문의|취소|장바구니/.test(t)){o.title=t;break}ORDER_KEY.lastIndex=0}}}
+      for(let j=oi-1;j>=Math.max(0,oi-3);j--){const t0=L[j];const t=amt(t0)?t0.replace(/[₩￦]\s*[\d,]+|[\d,]+\s*원/g,"").trim():t0;ORDER_KEY.lastIndex=0;if(t.length>=3&&/[가-힣A-Za-z]{2}/.test(t)&&!amt(t)&&!dm(t)&&!ORDER_KEY.test(t)&&!/배송|교환|반품|리뷰|후기|문의|취소|장바구니|^(총|합계|상품\s*금액|결제)/.test(t)){o.title=t;break}ORDER_KEY.lastIndex=0}}}
   ORDER_KEY.lastIndex=0;return o}
 window.archiveOrder={read:readOrder};
 function detectSrc(text){return SRC_APPS.find(a=>a.re.test(text||""))||null}
@@ -1824,13 +1880,19 @@ async function toOfficial(raw,nm,preset){const st=$("fetchStatus");const b=prese
   $("fLink").value=best.url;await realFetch();
   const cur=$("fetchStatus").textContent;$("fetchStatus").textContent=`${OFFW}(${new URL(o).hostname.replace(/^www\./,"")})에서 가져왔어요${_conf?"":" · 브랜드 관리에서 맞는지 확인해 주세요"} · `+cur.replace(/^✓\s*/,"")}
 /* 화면 없이 공식몰에서 같은 상품 찾기 (PC에서 캡처로 담은 옷을 폰이 채울 때) — {url,conf} 또는 null · 묻는 창 없음 */
-async function findOfficialUrl(b){if(!b.ko&&!b.en)return null;let o=officialFromBR(b);if(!o)o=await seedOfficial(b);if(!o)o=await guessOfficial(b);
-  for(const en of (b.ens||[])){if(o)break;if(!en||brKey(en)===brKey(b.en||""))continue;o=officialFromBR({en})||await guessOfficial({en,ko:b.ko},true)}
-  if(!o||noFetch(o))return null;const conf=officialFromBR(b,true)===o;let t=shopStore().terms[o];if(!t){try{t=await checkTerms(o)}catch(e){}}if(t&&t.result==="ban")return null;
+async function findOfficialUrl(b){if(!b.ko&&!b.en)return null;
+  /* 후보 공식몰을 차례로: 내가 넣은 브랜드 → 미리 넣은 브랜드 목록 → 주소 추측 → 캡처의 다른 영어 이름
+     한 곳에서 상품을 못 찾으면(0개) 다음 후보로 · 끝까지 없으면 null(공식몰 못 찾음) */
+  const tried=new Set();
   const base=String(b.name||"").replace(/\[.*?\]|\(.*?\)/g," ").replace(/\s+/g," ").trim();const tk=toks(base).filter(w=>!toks(b.ko||"").includes(w));
-  const qs=[...new Set([shortQuery(b.name,b.ko)||normN(b.name),base,tk.slice(0,2).join(" "),tk.join("")].filter(x=>x&&x.length>=2))];let best=null;
-  for(const q of qs){let list=[];try{list=await searchShop(o,q)}catch(e){}for(const c of list){const sc=Math.max(simName(b.name,c.name),simName(q,c.name));if(sc>=0.45&&(!best||sc>best.score))best={...c,score:sc}}if(best)break}
-  return best?{url:best.url,conf,home:o}:null}
+  const qs=[...new Set([shortQuery(b.name,b.ko)||normN(b.name),base,tk.slice(0,2).join(" "),tk.join("")].filter(x=>x&&x.length>=2))];
+  const tryHome=async o=>{if(!o||noFetch(o)||tried.has(o))return null;tried.add(o);
+    let t=shopStore().terms[o];if(!t){try{t=await checkTerms(o)}catch(e){}}if(t&&t.result==="ban")return null;
+    let best=null;for(const q of qs){let list=[];try{list=await searchShop(o,q)}catch(e){}for(const c of list){const sc=Math.max(simName(b.name,c.name),simName(q,c.name));if(sc>=0.45&&(!best||sc>best.score))best={...c,score:sc}}if(best)break}
+    return best?{url:best.url,conf:officialFromBR(b,true)===o,home:o}:null};
+  const steps=[()=>officialFromBR(b),()=>seedOfficial(b),()=>guessOfficial(b),...(b.ens||[]).filter(en=>en&&brKey(en)!==brKey(b.en||"")).map(en=>async()=>officialFromBR({en})||await guessOfficial({en,ko:b.ko},true))];
+  for(const st of steps){let o="";try{o=await st()}catch(e){}const r=await tryHome(o);if(r)return r}
+  return null}
 window.archiveOfficial={splitBrand,guessOfficial,toOfficial,searchShop,simName,findOfficialUrl};
 /* 큰 플랫폼 링크만 있고 이름이 없던 기록: 이름(브랜드)을 적고 칸을 벗어나면 공식몰을 찾아요 (같은 이름은 한 번만) */
 {let lastQ="";document.addEventListener("focusout",e=>{if(!NATIVE||!/^(fName|fBrand)$/.test(e.target.id||""))return;if(!rec.classList.contains("on"))return;
@@ -1974,7 +2036,7 @@ async function fillMore(it,P,url){
       if(got.length){if(urlPhoto){it.photo=got[0];it.photos=got.slice(1)}else it.photos=got;it.upd=Date.now()}}}catch(e){}
   try{if(!it.chart||!it.chart.rows||!it.chart.rows.length||it.chartGen){const pre={};if(url)pre[url]=P;await fillChart(it,()=>{},[],pre)}}catch(e){}}
 async function fillPendingItems(){if(!NATIVE||fillBusy)return;const list=ITEMS.filter(x=>x.fillPending);if(!list.length)return;fillBusy=true;let n=0;
-  try{for(const it of list){const s=(it.sellers||[]).find(x=>/^https?:/.test(x.url||"")&&!noFetch(x.url));if(!s){it.fillPending=false;continue}
+  try{for(const it of list){try{await fixShortSellers(it)}catch(e){}const s=(it.sellers||[]).find(x=>/^https?:/.test(x.url||"")&&!noFetch(x.url));if(!s){it.fillPending=false;continue}
     try{const P=await readProduct(s.url);
       fillBlanks(it,P,s);
       await fillMore(it,P,s.url);
@@ -2043,8 +2105,8 @@ if(typeof openDetail==="function"){const _od0=openDetail;const _od=function(){co
 /* 의심스러운 것 기록 (실패는 아니지만 이상해 보이는 것) */
 window.archiveSizeless=sizelessWhole;
 /* 예전에 저장된 '상품 이름이 사이즈 자리에' 재고도 열 때 한 번 정리 */
-setTimeout(()=>{let n=0;for(const it of ITEMS)for(const x of (it.sellers||[]))if(x.stock){const sw=sizelessWhole(x.stock);if(sw){delete x.stock;delete x.stockBy;x.whole=sw;n++}}if(n){persistAll();if(typeof renderPins==="function")renderPins()}},2500);
-function logOdd(it){try{(it.sellers||[]).forEach(x=>{if(x.stock){const sw=sizelessWhole(x.stock);if(sw){delete x.stock;delete x.stockBy;x.whole=sw}}});const host=(()=>{const s=(it.sellers||[]).find(x=>!noFetch(x.url||""));try{return s?new URL(s.url).hostname:""}catch(e){return ""}})();const w=[];
+setTimeout(()=>{let n=0;for(const it of ITEMS)for(const x of (it.sellers||[]))if(x.stock){const sw=sizelessWhole(x.stock);if(sw){delete x.stock;delete x.stockBy;x.whole=sw;n++}else{const d=dropNameKeys(x.stock);if(d){x.stock=d;delete x.stockBy;n++}}}if(n){persistAll();if(typeof renderPins==="function")renderPins()}},2500);
+function logOdd(it){try{(it.sellers||[]).forEach(x=>{if(x.stock){const sw=sizelessWhole(x.stock);if(sw){delete x.stock;delete x.stockBy;x.whole=sw}else{const d=dropNameKeys(x.stock);if(d){x.stock=d;delete x.stockBy}}}});const host=(()=>{const s=(it.sellers||[]).find(x=>!noFetch(x.url||""));try{return s?new URL(s.url).hostname:""}catch(e){return ""}})();const w=[];
   if(/\d(?:\.\d)?\s*[만천]\s*$/.test(it.name||"")||String(it.name||"").replace(/[^가-힣A-Za-z]/g,"").length<3)w.push("이름이 이상해요: "+it.name);
   if(it.kind==="wish"&&/^[$¥€£]/.test(it.price||"")&&/[가-힣]/.test(it.brand||""))w.push("국내 브랜드인데 가격이 "+it.price);
   for(const x of (it.sellers||[]))for(const k0 of Object.keys(x.stock||{})){const k=sizeKey(k0);if(!/^(XX?S|XX?L|XXXL|[SML]|FREE|F|ONE ?SIZE|\d{1,3}(\.\d)?|US ?\d+(\.5)?)$/i.test(k)){w.push("사이즈 이름이 이상해요: "+k0);break}}
@@ -2057,6 +2119,7 @@ document.addEventListener("click",async e=>{const b=e.target.closest("#dtOdd");i
     const st=(it.sellers||[]).map(x=>{let h="";try{h=new URL(x.url).hostname}catch(_){}return `  · ${x.shop||""} (${h}) ${x.price||""} 재고:${Object.entries(x.stock||{}).map(([k,v])=>k+(v==="in"?"✓":"✗")).join(" ")||"-"}${window.archiveIsOfficial(it,x)?" [공식몰]":""}`}).join("\n");
     const txt=`[아카이브 · 이 기록 이상해요] v${window.ARCHIVE_VERSION||""}\n- 이상한 곳: ${picks.join(", ")||"(안 고름)"}${$("oddMemo").value?"\n- 메모: "+$("oddMemo").value:""}\n- 이름: ${it.name} / 브랜드: ${it.brand||"-"} / 가격: ${it.price||"-"} / 카테고리: ${it.c||"-"}\n- 사이즈표: ${it.chart?(it.chart.cols||[]).join("·")+(it.chartSrc?" ("+it.chartSrc+")":""):"없음"}\n- 판매처:\n${st}`;
     const u0=((it.sellers||[]).find(x=>/^https?:/.test(x.url||""))||{}).url||"";let h0="";try{h0=new URL(u0).hostname}catch(_){}
+    it.oddAt=Date.now();it.oddVer=String(window.ARCHIVE_VERSION||"");it.upd=Date.now();persistAll();if(typeof renderPins==="function")renderPins();
     devLog({k:"user",host:h0,url:u0,msg:"이 기록 이상해요: "+(picks.join(",")||"안 고름")+($("oddMemo").value?" · 메모: "+$("oddMemo").value:"")+" · "+txt.split("\n").slice(2).join(" / ").slice(0,600)});$("oddBox").hidden=true;await sendIssues()}});
 async function shareOut(txt){try{if(NTP&&NTP.shareText){await NTP.shareText({text:txt});return}}catch(e){}
   try{await navigator.clipboard.writeText(txt)}catch(e){const t=document.createElement("textarea");t.value=txt;document.body.appendChild(t);t.select();try{document.execCommand("copy")}catch(_){}t.remove()}toast("복사했어요 · Claude 채팅에 붙여넣어 주세요")}
@@ -2078,6 +2141,32 @@ window.archiveFx={rates:fxRates,conv:(v,from,to,r)=>{const k=v/r[from]*r[to];ret
     const fx=await fxRates();const n=window.archiveFx.conv(v,CUR_CODE[from],CUR_CODE[to],fx.r);inp.value=n.toLocaleString("ko-KR");inp.classList.add("flash");setTimeout(()=>inp.classList.remove("flash"),900);
     toast(`${from}${v.toLocaleString("ko-KR")} → ${to}${n.toLocaleString("ko-KR")} · ${fx.rough?"대략 환율(인터넷 연결 확인)":"환율 "+fx.date}`)})}}
 /* 문제 보내기: 못 읽은 사이트와 이유만 모아 복사 (개인 기록 · 사진 · 계정 정보 없음) */
+/* ---------- 문제 있는 옷: 카드 오른쪽 위 주황 점 (누르면 이유) · 문제가 풀리면 저절로 사라져요 ---------- */
+function problemsOf(it){const w=[];if(!it)return w;const ss=(it.sellers||[]).filter(x=>/^https?:/.test(x.url||""));
+  if(it.oddAt&&String(it.oddVer||"")===String(window.ARCHIVE_VERSION||""))w.push("문제함에 보냈어요 · 다음 업데이트에서 고쳐요");
+  if(it.offMiss)w.push("공식몰을 못 찾았어요");
+  if(ss.length&&!it.fillPending&&!it.findOff){if(nameIsBlank(it.name))w.push("이름을 못 채웠어요");if(!String(it.price||"").trim())w.push("가격을 못 채웠어요");if(!it.photo)w.push("사진을 못 채웠어요")}
+  const szOk=k=>!(String(k).trim().length>12||/\s.*\s/.test(String(k).trim()))&&/^(XX?S|XX?L|XXXL|[2-4]XL|[SML]|FREE|F|ONE ?SIZE|O\/S|\d{1,3}(\.\d)?|US ?\d+(\.5)?|EU ?\d+|UK ?\d+(\.5)?|JP ?\d+)$/i.test(sizeKey(k));
+  if(ss.some(x=>Object.keys(x.stock||{}).some(k=>!szOk(k))))w.push("사이즈 이름이 이상해요");
+  return w}
+window.archiveProblems=problemsOf;
+document.addEventListener("click",e=>{const d=e.target.closest(".probdot");if(!d)return;e.preventDefault();e.stopImmediatePropagation();const it=ITEMS.find(x=>String(x.id)===String(d.dataset.prob));if(it)toast(problemsOf(it).join(" · ")||"지금은 문제가 없어요")},true);
+/* 업데이트 후 한 번: 사이즈표가 없거나 · 이름이 쇼핑몰 주소로 저장됐거나 · 공유 링크인 옷 · 문제함에 보냈던 옷을 다시 읽어요
+   (옷마다 한 번만 · 한 번에 6개씩 천천히 · 쇼핑몰 간격 · robots.txt 규칙은 그대로) */
+const REREAD_K="archive-reread-"+String(window.ARCHIVE_VERSION||"0");let rereadBusy=false;
+function rereadDone(){try{return new Set(JSON.parse(localStorage.getItem(REREAD_K)||"[]"))}catch(e){return new Set()}}
+async function rereadAfterUpdate(){if(!NATIVE||rereadBusy||fillBusy||autoBusy)return;const done=rereadDone();
+  const shortIn=it=>(it.sellers||[]).some(x=>{try{return SHORT.test(new URL(x.url).hostname)}catch(e){return false}});
+  const need=it=>!done.has(String(it.id))&&!it.fillPending&&(readable(it)||shortIn(it))&&(shortIn(it)||nameIsBlank(it.name)||!it.chart||!(it.chart.rows||[]).length||it.chartGen||(it.oddAt&&String(it.oddVer||"")!==String(window.ARCHIVE_VERSION||"")));
+  const list=ITEMS.filter(need).slice(0,6);if(!list.length)return;rereadBusy=true;let n=0;
+  try{for(const it of list){done.add(String(it.id));try{localStorage.setItem(REREAD_K,JSON.stringify([...done]))}catch(e){}
+      try{await refreshItem(it,true);if(!it.chart||!(it.chart.rows||[]).length||it.chartGen)await fillChart(it,()=>{},[],{});
+        if(it.oddAt&&String(it.oddVer||"")!==String(window.ARCHIVE_VERSION||"")){delete it.oddAt;delete it.oddVer}it.upd=Date.now();n++}catch(e){}
+      await new Promise(r=>setTimeout(r,1500))}}
+  finally{rereadBusy=false}
+  if(n){await persistAll();if(typeof renderPins==="function")renderPins();if(G.on)try{await syncNow(false)}catch(e){}}}
+window.archiveReread=rereadAfterUpdate;
+if(NATIVE){setTimeout(()=>rereadAfterUpdate().catch(()=>{}),20000);setInterval(()=>rereadAfterUpdate().catch(()=>{}),120000)}
 (()=>{const dr=$("drawer");const set=$("openSet");if(!dr||!set||$("sendIssues"))return;const b=document.createElement("button");b.className="mi";b.type="button";b.id="sendIssues";b.innerHTML="문제 보내기 <span>↗</span>";set.after(b);
   b.onclick=()=>sendIssues()})();
 /* 문제함: 구글 드라이브의 '아카이브 문제함.json' 한 파일에 모아요 (앱이 만든 파일만 보는 drive.file 권한)
