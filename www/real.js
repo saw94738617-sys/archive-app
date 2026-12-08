@@ -366,8 +366,9 @@ async function realFetch(){
       else{askOfficial()}
       return}
     const P=await readProduct(v);
-    if(!P.chart&&P.detail&&P.detail.length&&OCR){$("fetchStatus").innerHTML='<span class="spin"></span>상세 이미지에서 사이즈표 찾는 중…';try{const r=await chartFromDetail(P.detail);if(r){P.chart=r.chart;P.chartImg=r.img}}catch(e){}}
-    if(!P.chart&&(P.stock||P.sizePairs)){const c=shoeChart(Object.keys(P.stock||P.sizePairs),recCat==="shoes"||SHOE_RE.test(P.name||"")||!!P.sizePairs,P.sizePairs);if(c){P.chart=c;P.chartGen=true}}
+    /* 사이즈표: 상세의 '다시 가져오기'와 같은 함수 (chartForItem) — 이미 읽은 페이지를 넘겨서 다시 안 읽어요 */
+    if(!P.chart||P.chartGen){try{const tmp={c:recCat,name:P.name||$("fName").value,brand:P.brand||$("fBrand").value,size:$("fSize").value,sellers:[{url:v,shop:P.shop||""}],chartImg:typeof recChartImg!=="undefined"?recChartImg:""};
+      const r=await chartForItem(tmp,m=>{$("fetchStatus").innerHTML='<span class="spin"></span>'+m},[],{[v]:P});if(r){P.chart=r.chart;if(r.img)P.chartImg=r.img;P.chartGen=!!r.gen}}catch(e){}}
     addSeller(v);const s=recSellers.find(x=>x.url===v);
     if(s){s.shop=P.shop&&P.shop.length<20?P.shop:s.shop;s.price=fmtPrice(P.price,P.currency);if(P.stockBy)s.stockBy=P.stockBy;if(P.colors)setRecColors(P.colors);if(P.mto){s.mto=true;s.closed=!!P.closed}if(P.stock||P.stockBy){s.stock=stockFor(P,recOptColor)||P.stock;s.checked=stamp();s.ckAt=Date.now()}if(P.whole)s.warn=P.whole==="out"?"품절로 표시돼요":"";renderSellers()}
     const fill=[];
@@ -1575,7 +1576,9 @@ window.archiveChart={shoeChart,chartFromDetail,sizePairsFrom,sizeKey,findChart};
 /* 이미 저장한 옷도 사이즈표 채우기: 상세 화면 버튼 · 설정에서 한꺼번에 */
 const isGenChart=c=>!!(c&&c.rows&&c.rows[0]&&c.rows[0][0]==="발 길이(mm)"&&c.rows.some(r=>r[0]==="JP(cm)"));
 const hasChart=it=>!!(it.chart&&it.chart.rows&&it.chart.rows.some(r=>r.slice(1).some(Boolean)));
-async function chartForItem(it,say,why){say=say||(()=>{});why=why||[];const st=shopStore();const tried=new Set();
+/* 사이즈표 찾기는 이 함수 하나로: 폰에서 링크 넣기 · PC에서 담은 옷 채우기 · 상세의 '다시 가져오기'가 모두 같은 순서
+   (페이지 글자 → 상세 이미지 속 표 → 저장된 사이즈표 사진 → 사이즈 옵션 환산 → 신발 기본 환산) · pre = 이미 읽은 페이지 {주소: 내용} */
+async function chartForItem(it,say,why,pre){say=say||(()=>{});why=why||[];pre=pre||{};const st=shopStore();const tried=new Set();
   const okUrl2=u=>/^https?:/.test(u||"")&&!noFetch(u)&&!((st.terms[originOf(u)]||{}).result==="ban");
   const urls=(it.sellers||[]).slice().sort((a,b)=>(isOfficialSeller(it,b)?1:0)-(isOfficialSeller(it,a)?1:0)).map(x=>x.url).filter(okUrl2);
   /* 무신사 링크뿐이면: 등록된 공식몰에서 같은 상품 찾기 */
@@ -1586,7 +1589,7 @@ async function chartForItem(it,say,why){say=say||(()=>{});why=why||[];const st=s
       if(!best)why.push("공식몰에서 같은 상품을 못 찾았어요");
       if(best){urls.push(best.url);if(!(it.sellers||[]).some(x=>x.url===best.url)){it.sellers=it.sellers||[];it.sellers.push({url:best.url,shop:new URL(o).hostname.replace(/^www\./,""),price:"",stock:null})}}}}
   let gen=null,pairs=null,stockKeys=new Set();(it.sellers||[]).forEach(x=>x.stock&&Object.keys(x.stock).forEach(k=>stockKeys.add(k)));
-  for(const u of urls){if(tried.has(u))continue;tried.add(u);say("쇼핑몰 페이지 읽는 중…");let P;try{P=await readProduct(u)}catch(e){why.push(`${originOf(u).replace(/^https?:\/\/(www\.)?/,"")} 페이지를 못 읽었어요`);continue}
+  for(const u of urls){if(tried.has(u))continue;tried.add(u);let P=pre[u];if(!P){say("쇼핑몰 페이지 읽는 중…");try{P=await readProduct(u)}catch(e){why.push(`${originOf(u).replace(/^https?:\/\/(www\.)?/,"")} 페이지를 못 읽었어요`);continue}}
     if(P.stock)Object.keys(P.stock).forEach(k=>stockKeys.add(k));
     if(P.sizePairs){pairs=pairs||P.sizePairs;Object.keys(P.sizePairs).forEach(k=>stockKeys.add(k))}
     if(P.chart)return {chart:P.chart,how:(isOfficialSeller(it,(it.sellers||[]).find(x=>x.url===u)||{})?"공식몰":"쇼핑몰")+" 사이즈표",official:isOfficialSeller(it,(it.sellers||[]).find(x=>x.url===u)||{})};
@@ -1604,7 +1607,7 @@ async function chartForItem(it,say,why){say=say||(()=>{});why=why||[];const st=s
     devLog({k:"fail",host:h,url:u,msg:"사이즈표 못 가져옴"+(why.length?": "+why.join(" / "):"")+" · "+String(it.name||"").slice(0,30)})}
   return null}
 window.archiveChartForItem=(it,w)=>chartForItem(it,null,w);
-async function fillChart(it,say,why){const r=await chartForItem(it,say,why);if(!r)return false;it.chart=r.chart;it.chartSrc=r.official?"official":"";if(r.img&&!it.chartImg)it.chartImg=r.img;it.chartGen=!!r.gen;it.upd=Date.now();return r.how}
+async function fillChart(it,say,why,pre){const r=await chartForItem(it,say,why,pre);if(!r)return false;it.chart=r.chart;it.chartSrc=r.official?"official":"";if(r.img&&!it.chartImg)it.chartImg=r.img;it.chartGen=!!r.gen;it.upd=Date.now();return r.how}
 if(typeof chartHTML==="function"){const _ch=chartHTML;chartHTML=function(it){let h=_ch(it);const need=!hasChart(it)||it.chartGen||isGenChart(it.chart);
   if(!need)return h.replace(/<\/div>$/,`<button type="button" class="altshop" id="dtChart" style="margin-top:8px">📏 사이즈표 다시 가져오기</button><p class="note" id="dtChartSt" hidden></p></div>`);const btn=`<button type="button" class="altgo" id="dtChart" style="margin-top:8px">📏 사이즈표 ${hasChart(it)?"실측으로 다시 ":""}가져오기</button><p class="note" id="dtChartSt" hidden></p>`;
   if(!h)return `<div class="dsec"><h3>사이즈표</h3>${btn}</div>`;return h.replace(/<\/div>$/,btn+"</div>")};window.chartHTML=chartHTML}
@@ -1958,14 +1961,23 @@ async function fillFindOfficial(){if(!NATIVE)return 0;let n=0;
     let host="";try{host=new URL(r.home).hostname.replace(/^www\./,"")}catch(e){}
     it.sellers=it.sellers||[];if(!it.sellers.some(x=>x.url===r.url))it.sellers.unshift({shop:host,url:r.url,auto:!r.conf});
     const shot=it.photoIsShot?it.photo:null;if(shot){it.photo="";delete it.photoIsShot}
+    try{const P2=await readProduct(r.url);fillBlanks(it,P2,it.sellers[0]);await fillMore(it,P2,r.url)}catch(e){}
     try{await refreshItem(it,true)}catch(e){}
     if(shot){if(!it.photo)it.photo=shot;else{it.photos=it.photos||[];if(!it.photos.includes(shot))it.photos.push(shot)}}
     n++}
   if(n){await persistAll();if(typeof renderPins==="function")renderPins();toast(`PC에서 캡처로 담은 옷 ${n}개를 공식몰에서 채웠어요`);if(G.on)try{await syncNow(false)}catch(e){}}return n}
+/* 사진 여러 장 · 사이즈표까지: 폰에서 링크로 넣을 때처럼 (PC에서 담은 옷 · 캡처로 담아 공식몰을 찾은 옷)
+   사진은 최대 8장을 기기에 저장(쇼핑몰 주소가 바뀌어도 안 깨지게) · 사이즈표는 페이지 → 상세 이미지 → 사이즈 옵션 순서 */
+async function fillMore(it,P,url){
+  try{const imgs=(P.images||[]).slice(0,9);const urlPhoto=!it.photo||/^https?:/.test(it.photo);
+    if(imgs.length&&!(it.photos||[]).length&&(urlPhoto||imgs.length>1)){const src=urlPhoto?imgs:imgs.slice(1);const got=[];for(const u of src){try{const d=await imageAsDataURL(u,1600);if(d)got.push(d)}catch(e){}}
+      if(got.length){if(urlPhoto){it.photo=got[0];it.photos=got.slice(1)}else it.photos=got;it.upd=Date.now()}}}catch(e){}
+  try{if(!it.chart||!it.chart.rows||!it.chart.rows.length||it.chartGen){const pre={};if(url)pre[url]=P;await fillChart(it,()=>{},[],pre)}}catch(e){}}
 async function fillPendingItems(){if(!NATIVE||fillBusy)return;const list=ITEMS.filter(x=>x.fillPending);if(!list.length)return;fillBusy=true;let n=0;
   try{for(const it of list){const s=(it.sellers||[]).find(x=>/^https?:/.test(x.url||"")&&!noFetch(x.url));if(!s){it.fillPending=false;continue}
     try{const P=await readProduct(s.url);
       fillBlanks(it,P,s);
+      await fillMore(it,P,s.url);
       await refreshItem(it,true);it.fillPending=false;it.upd=Date.now();n++}catch(e){devLog({k:"fail",host:(()=>{try{return new URL(s.url).hostname}catch(_){return ""}})(),url:s.url,msg:"PC에서 담은 옷 채우기 실패: "+String(e&&e.message||e).slice(0,80)})}
     await new Promise(r=>setTimeout(r,1200))}}
   finally{fillBusy=false}

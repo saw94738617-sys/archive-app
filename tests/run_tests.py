@@ -412,6 +412,18 @@ def run():
         check("MORE 패치노트: 메뉴 · 예정 · 버전별 목록", pn, [True, True, True, True])
         pg.close()
 
+        # ---- PC에서 담은 옷 채우기: 사진 여러 장 · 사이즈표까지 (폰에서 넣을 때와 같은 방식) ----
+        pg = b.new_page()
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.route("https://img.test/**", lambda r: r.fulfill(status=200, content_type="image/png", body=PNG))
+        fp_pages = {"https://fp.test/p": '<html><head><title>Work Jacket</title><meta property="og:title" content="Work Jacket"><meta property="og:image" content="https://img.test/1.png"><script type="application/ld+json">{"@type":"Product","name":"Work Jacket","image":["https://img.test/1.png","https://img.test/4.png","https://img.test/5.png"],"offers":{"price":"129000","priceCurrency":"KRW"}}</script></head><body><div class="detail"><img src="https://img.test/2.png"><img src="https://img.test/3.png"></div><span class="price">129,000원</span><table><tr><td>cm</td><td>S</td><td>M</td></tr><tr><td>가슴</td><td>55</td><td>57</td></tr><tr><td>총장</td><td>70</td><td>72</td></tr></table>' + "x" * 300 + '</body></html>'}
+        pg.add_init_script("window.__testPages=" + json.dumps(fp_pages) + ";window.Capacitor={isNativePlatform:()=>true,Plugins:{}};")
+        pg.goto(INDEX); pg.wait_for_timeout(1200)
+        fpr = pg.evaluate("""async()=>{ITEMS.push({id:'fp1',kind:'wish',c:'outer',name:'링크로 담음 · fp.test',fillPending:true,sellers:[{shop:'fp.test',url:'https://fp.test/p'}]});
+          await window.archiveFillPending();const it=ITEMS.find(x=>x.id==='fp1');return [it.name,String(it.photo).startsWith('data:'),(it.photos||[]).length>=1,!!(it.chart&&it.chart.rows&&it.chart.rows.length),it.fillPending]}""")
+        check("PC에서 담은 옷 채우기: 이름 · 사진 여러 장 · 사이즈표", fpr, ["Work Jacket", True, True, True, False])
+        pg.close()
+
         # ---- 보안: javascript: 같은 주소는 링크로 안 만들어요 ----
         pg = b.new_page()
         pg.on("pageerror", lambda e: errs.append(str(e)))
