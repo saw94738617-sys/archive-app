@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>아카이브</title>
-<script>window.ARCHIVE_VERSION="0.1.168 웹";window.ARCHIVE_WEB=true;document.documentElement.classList.add("pcmode");window.ARCHIVE_GOOGLE_CLIENT="628094550104-csrvkgbh1glas2sssvhco52g6qm3bdiq.apps.googleusercontent.com";</script>
+<script>window.ARCHIVE_VERSION="0.1.169 웹";window.ARCHIVE_WEB=true;document.documentElement.classList.add("pcmode");window.ARCHIVE_GOOGLE_CLIENT="628094550104-csrvkgbh1glas2sssvhco52g6qm3bdiq.apps.googleusercontent.com";</script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Cormorant+Garamond:ital,wght@0,500;1,500&family=Noto+Sans+KR:wght@400;500;700;900&family=Noto+Serif+KR:wght@400;600&family=IBM+Plex+Mono:wght@400;600&display=swap">
 <style>
 /* Layout: mobile-first app screen. Full-bleed moving film hero with a transparent top bar (☰ 🔍 · logo · ＋ ♡), then a Pinterest-style masonry of items. Categories live in the ☰ drawer. Single look, denim-label palette. */
@@ -311,6 +311,7 @@ html.pcmode .app .masonry.ranked[data-cols="4"]{grid-template-columns:repeat(aut
 .acctme small.ok{color:#2e7d4f!important}
 .repick{display:block;width:100%;margin:8px 0 2px;padding:10px;border-radius:12px;border:1px dashed var(--line,#cfc6b0);background:transparent;color:var(--indigo);font:inherit;font-size:13px}
 .repk{display:block;width:100%;margin-bottom:8px;padding:12px;border-radius:12px;border:1px solid var(--line,#cfc6b0);background:var(--paper);color:var(--indigo);font:inherit;font-size:14px}
+.shortfix{margin:6px 0 10px;padding:10px;border-radius:10px;background:rgba(249,115,22,.10);font-size:12.5px;line-height:1.5}.shortfix p{margin:0 0 8px}.shortfix .sfrow{display:flex;gap:6px;margin-top:6px}.shortfix input{flex:1;min-width:0;padding:7px 9px;border-radius:8px;border:1px solid var(--line,#ccc);background:transparent;color:inherit;font-size:12.5px}.shortfix button{padding:7px 10px;border-radius:8px;border:0;background:#f97316;color:#fff;font-weight:700;font-size:12.5px;white-space:nowrap}
 .probdot{position:absolute;right:6px;top:6px;width:9px;height:9px;border-radius:50%;background:#f97316;box-shadow:0 0 0 2px rgba(255,255,255,.85);z-index:3;cursor:pointer}.probdot::after{content:"";position:absolute;inset:-10px}
 .pendchip{position:absolute;left:8px;bottom:8px;font-size:10.5px;padding:3px 8px;border-radius:999px;background:rgba(15,22,38,.72);color:#fff;z-index:2}.pendchip.miss{background:rgba(120,60,30,.8)}
 .ph2{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;line-height:1.2;padding:0 10px;word-break:break-all}.ph2 small{font-size:.48em;opacity:.65;letter-spacing:.04em}
@@ -1296,7 +1297,7 @@ function safeHref(u){u=String(u||"").trim();return /^https?:\/\//i.test(u)?u:"#"
 function toast(t){const el=$("toast");el.textContent=t;el.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>el.hidden=true,2400)}
 function today(){const d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,10)}
 let editingId=null,recPhotoCleared=false;
-function openRec(){editingId=null;recPhotoCleared=false;window.__pickOrig=null;window.__receipt=null;window.__findOff=null;window.__shotPhoto=null;
+function openRec(){editingId=null;recPhotoCleared=false;window.__pickOrig=null;window.__receipt=null;window.__findOff=null;window.__shotPhoto=null;window.__chartTried=false;
   $("recForm").reset();recCat="";recPhotoUrl="";catTried="";$("recErr").textContent="";
   document.querySelectorAll("#cats button").forEach(b=>b.setAttribute("aria-pressed","false"));$("subcats").hidden=true;$("subcats").innerHTML="";recSub="";
   const p=$("photo");p.classList.remove("has");p.querySelectorAll("img,.chg").forEach(x=>x.remove());if(typeof renderXPhotos==="function"){recExtra=[];recCands=[];recSel=[];renderXPhotos();renderPicker()}
@@ -1416,6 +1417,7 @@ $("recSave").onclick=()=>{
   /* 이 화면에 없는 칸(주문 캡처 · 원래 사진 보기 · 칸별 시각 등)은 수정해도 그대로 */
   if(old)for(const k in old)if(!(k in it))it[k]=old[k];
   if(window.__receipt){it.receipt=window.__receipt;window.__receipt=null}
+  if(window.__chartTried&&!editingId){it.chartTried=true;window.__chartTried=false}
   if(window.__findOff){it.findOff=window.__findOff;window.__findOff=null;if(window.__shotPhoto&&it.photo===window.__shotPhoto)it.photoIsShot=true}
   if(wasEdit)ITEMS[ITEMS.findIndex(x=>x.id===editingId)]=it;else ITEMS.unshift(it);
   renderPins();updateCounts();
@@ -1636,7 +1638,7 @@ function openDetail(id){
   const rows=[["카테고리",$("dtCat").textContent],["사이즈",it.size],wish?["갖고 싶은 순위",prioNum(it.priority)+"순위"]:["구매일",it.date?it.date.replace(/-/g,". "):""],[wish?"파는 곳":"구매처",it.shop]].filter(r=>r[1]);
   const colorRow=it.color?`<div><dt>색상</dt><dd><button class="hexb" type="button" data-hex="${it.color}"><i style="background:${it.color}"></i>${it.color}</button></dd></div>`:"";
   const stLabel={in:"재고 있음",out:"품절",unk:"확인 필요"};
-  const sell=(it.sellers||[]).length?`<div class="dsec"><div class="st-h"><h3>판매처 · 재고</h3><button class="st-ref" type="button" id="stRefresh">↻ 지금 확인</button></div><div class="dlist dsell">${it.sellers.slice().sort((a,b)=>(window.archiveIsOfficial&&window.archiveIsOfficial(it,b)?1:0)-(window.archiveIsOfficial&&window.archiveIsOfficial(it,a)?1:0)).map(s=>`<div class="srow2">
+  const sell=(it.sellers||[]).length?`<div class="dsec"><div class="st-h"><h3>판매처 · 재고</h3><button class="st-ref" type="button" id="stRefresh">↻ 지금 확인</button></div>${window.archiveShortFixHTML?window.archiveShortFixHTML(it):""}<div class="dlist dsell">${it.sellers.slice().sort((a,b)=>(window.archiveIsOfficial&&window.archiveIsOfficial(it,b)?1:0)-(window.archiveIsOfficial&&window.archiveIsOfficial(it,a)?1:0)).map(s=>`<div class="srow2">
       <a href="${escH(safeHref(s.url))}" target="_blank" rel="noopener noreferrer"><span>${s.star?"★ ":""}${escH(s.shop)}${window.archiveIsOfficial&&window.archiveIsOfficial(it,s)?' <i class="offb">공식몰</i>':""}</span><em>${escH(s.price||"")} ↗</em></a>
       ${s.stock?`<div class="stk">${Object.entries(s.stock).map(([sz,v])=>`<span class="sz ${v}${myNames.includes(sz)?" mine":""}" data-col="${escH(sz)}" title="${stLabel[v]}">${escH(sz)}<i>${v==="in"?"✓":v==="out"?"품절":"?"}</i></span>`).join("")}</div>
       <p class="stw">${s.warn?escH(s.warn)+" · ":""}${escH(s.checked||"")} 확인</p>`:""}${s.mto?`<p class="stw"><em class="mto-b">주문 제작</em> 재고 대신 주문 가능 여부로 봐요${s.closed?" · <b>지금 주문 마감</b>":""} <button type="button" class="mto-x" data-mto="${escH(s.url)}">해제</button></p>`:(!s.stock||!Object.keys(s.stock).length)?`<p class="stw"><button type="button" class="mto-x" data-mto="${escH(s.url)}">주문 제작으로 표시</button></p>`:""}</div>`).join("")}</div>${myNames.length&&(it.sellers||[]).some(s=>s.stock)?`<p class="mylegend"><b class="myk">□</b> 내 사이즈 (${escH(myNames.join(", "))})</p>`:""}</div>`:"";
