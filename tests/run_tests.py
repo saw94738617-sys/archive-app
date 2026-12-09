@@ -415,7 +415,15 @@ def run():
           let blocked=false;try{await window.archiveOfficial.searchShop?0:0;delete window.__testPages;await (async()=>{throw 0})()}catch(e){}
           return [a,c,d]}""")
         check("공유 링크: 주소 이동만 따라가고 큰 플랫폼 · 검색 화면은 내용 안 읽음", sh,
-              ["https://shop.example.com/product/1", "https://store.kakao.com/x/products/1", "https://www.google.com/search?q=hello"])
+              ["https://shop.example.com/product/1", "https://store.kakao.com/x/products/1", "https://share.google/srch"])
+        g2 = pg.evaluate("""async()=>{window.__testPages={'https://share.google/g1':{location:'https://www.google.com/share.google?q=g1'}};const r=await window.archiveResolve('https://share.google/g1');
+          const it={id:'sf1',name:'x',sellers:[{url:'https://www.google.com/share.google?q=g1'}]};const h=window.archiveShortFixHTML(it);
+          window.archivePause.pauseHost('www.slow.example',60000);let paused='';try{await window.archiveGetText('https://slow.example/p')}catch(e){paused=!!e.paused}
+          return [r,h.includes('브라우저로 열기'),window.archiveProblems(it).some(x=>x.includes('공유 링크')),paused]}""")
+        check("구글 화면으로 가는 공유 링크: 읽지 않고 '브라우저로 열기' 안내 · 429 쉬는 쇼핑몰은 안 읽음", g2, ["https://share.google/g1", True, True, True])
+        ct = pg.evaluate("""async()=>{const C=window.archiveChartForItem;const bag={id:'b1',c:'acc',s:'bag',name:'가방',sellers:[{url:'https://x.example/p'}]};const w=[];const r=await C(bag,w);
+          return [r,w.join('|').includes('사이즈 없는 종류')]}""")
+        check("가방 · 액세서리는 사이즈표를 찾지 않음", ct, [None, True])
         nb = pg.evaluate("""()=>[window.archiveNameBlank('cettenofficial.com'),window.archiveNameBlank('링크로 담음'),window.archiveNameBlank('오프닝 봄버'),window.archiveNameBlank('A.P.C. 셔츠')]""")
         check("쇼핑몰 주소로 저장된 이름은 빈 이름", nb, [True, True, False, False])
         pr = pg.evaluate("""()=>{const P=window.archiveProblems;const ok={id:'p1',name:'셔츠',price:'₩1',photo:'x',sellers:[{url:'https://a.com/p',stock:{'S':'in'}}]};
