@@ -163,13 +163,13 @@ def run():
         check("사이즈표 못 가져오면 문제 보내기에 링크와 함께 남기기", lg, ["https://t.test/nm", True])
         check("SMALL · MEDIUM · X-LARGE → S · M · XL", pg.evaluate(f"['SMALL','Medium','X-LARGE','XXLARGE'].map({A}.sizeKey)"), ["S", "M", "XL", "XXL"])
         check("옵션이 상품 이름(가방)이면 사이즈 대신 전체 재고", rd("https://t.test/bag", "[!!P.stock,P.whole]"), [False, "in"])
-        dd = pg.evaluate("""(()=>{localStorage.setItem('archive-report-at','0');const t=Date.now();localStorage.setItem('archive-devlog',JSON.stringify([
+        dd = pg.evaluate("""(()=>{localStorage.removeItem('archive-issuelog');localStorage.setItem('archive-report-at','0');const t=Date.now();localStorage.setItem('archive-devlog',JSON.stringify([
           {t:t-3,k:'fail',host:'a.com',url:'https://a.com/1',msg:'사이즈표 못 가져옴 · 자켓'},{t:t-2,k:'fail',host:'a.com',url:'https://a.com/1',msg:'사이즈표 못 가져옴 · 자켓'},
           {t:t-1,k:'warn',host:'b.com',msg:'사이즈 이름이 이상해요: SMALL'},{t:t,k:'ok',host:'c.com',msg:'정상'}]));
           const E=window.archiveIssues.issueEntries();localStorage.setItem('archive-report-at',String(t));const E2=window.archiveIssues.issueEntries();
           return [E.length,E.find(x=>x.host==='a.com').count,E2.length]})()""")
         check("문제 보내기: 같은 문제는 한 줄로 합치고, 보낸 뒤엔 다시 안 나옴", dd, [2, 2, 0])
-        net = pg.evaluate("""(()=>{localStorage.setItem('archive-devlog','[]');localStorage.setItem('archive-report-at','0');window.archiveIssues.devLog({k:'fail',host:'a.com',msg:'Unable to resolve host "a.com": No address'});return window.archiveIssues.issueEntries().length})()""")
+        net = pg.evaluate("""(()=>{localStorage.removeItem('archive-issuelog');localStorage.setItem('archive-devlog','[]');localStorage.setItem('archive-report-at','0');window.archiveIssues.devLog({k:'fail',host:'a.com',msg:'Unable to resolve host "a.com": No address'});return window.archiveIssues.issueEntries().length})()""")
         check("인터넷 끊김은 문제함에 안 넣기", net, 0)
         phn = pg.evaluate("""async()=>{const it={id:'phx',kind:'wish',name:'링크로 담음 · iw.test',sellers:[{shop:'iw.test',url:'https://iw.test/shop_all/?idx=113'}]};await window.archiveRefresh(it,true);return [it.name.startsWith('링크로 담음'),it.price]}""")
         check("'링크로 담음' 이름은 재고 확인 때 진짜 이름으로 · 가격도", phn, [False, "₩326,000"])
@@ -424,6 +424,12 @@ def run():
         ct = pg.evaluate("""async()=>{const C=window.archiveChartForItem;const bag={id:'b1',c:'acc',s:'bag',name:'가방',sellers:[{url:'https://x.example/p'}]};const w=[];const r=await C(bag,w);
           return [r,w.join('|').includes('사이즈 없는 종류')]}""")
         check("가방 · 액세서리는 사이즈표를 찾지 않음", ct, [None, True])
+        il = pg.evaluate("""()=>{localStorage.removeItem('archive-issuelog');localStorage.setItem('archive-report-at','0');const D=window.archiveIssues.devLog;
+          D({k:'fail',host:'a.example',url:'https://a.example/p/1',msg:'사이즈표 못 가져옴 · 셔츠'});
+          for(let i=0;i<200;i++)D({k:'ok',host:'b.example',url:'https://b.example/p/'+i,msg:'ok'});
+          D({k:'fail',host:'a.example',url:'https://a.example/p/1',msg:'사이즈표 못 가져옴 · 셔츠'});
+          const E=window.archiveIssues.issueEntries().filter(x=>x.host==='a.example');return [E.length,E[0]&&E[0].count]}""")
+        check("문제 기록은 '잘 읽었음' 기록 200개에 밀려 지워지지 않음 · 같은 문제는 횟수로", il, [1, 2])
         nb = pg.evaluate("""()=>[window.archiveNameBlank('cettenofficial.com'),window.archiveNameBlank('링크로 담음'),window.archiveNameBlank('오프닝 봄버'),window.archiveNameBlank('A.P.C. 셔츠')]""")
         check("쇼핑몰 주소로 저장된 이름은 빈 이름", nb, [True, True, False, False])
         pr = pg.evaluate("""()=>{const P=window.archiveProblems;const ok={id:'p1',name:'셔츠',price:'₩1',photo:'x',sellers:[{url:'https://a.com/p',stock:{'S':'in'}}]};
