@@ -87,7 +87,10 @@ function pauseStore(){try{return JSON.parse(localStorage.getItem("archive-hostpa
 function pauseHost(h,ms){if(!h)return;const o=pauseStore();o[h.replace(/^www\./,"")]=Date.now()+ms;try{localStorage.setItem("archive-hostpause",JSON.stringify(o))}catch(e){}}
 function hostPaused(h){const t=pauseStore()[String(h||"").replace(/^www\./,"")]||0;return t>Date.now()?t-Date.now():0}
 window.archivePause={pauseHost,hostPaused};window.archiveGetText=(u)=>getText(u);
+/* 폰은 암호화 안 된 http:// 접속을 막아요 → 같은 주소를 https://로 읽어요 */
+const toHttps=u=>/^http:\/\//i.test(String(u||""))?"https://"+String(u).slice(7):u;
 async function getText(url,ua){
+  url=toHttps(url);
   if(window.__testPages&&url in window.__testPages){const v=window.__testPages[url];if(v===null)throw new Error("404");return v}
   /* 모든 쇼핑몰 주소는 robots.txt가 허용할 때만 읽어요 (검색 · 첫 화면 · 사이트맵 · 상품 페이지 모두) · robots.txt 자체와 앱이 쓰는 공개 서비스는 제외 */
   {let u0=null;try{u0=new URL(url)}catch(e){}
@@ -109,6 +112,7 @@ async function getText(url,ua){
     return typeof r.data==="string"?r.data:JSON.stringify(r.data)}
   const r=await fetch(url);if(!r.ok)throw new Error("HTTP "+r.status);return await r.text()}
 async function getImageBlob(url){
+  url=toHttps(url);
   if(Http){const r=await Http.get({url,headers:{"User-Agent":UA,"Referer":url},responseType:"blob",connectTimeout:15000,readTimeout:25000});
     if(r.status>=400)throw new Error("HTTP "+r.status);const b64=typeof r.data==="string"?r.data:"";const bin=atob(b64.replace(/^data:[^,]+,/,""));const a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);
     return new Blob([a],{type:(r.headers&&(r.headers["Content-Type"]||r.headers["content-type"]))||"image/jpeg"})}
@@ -117,7 +121,8 @@ const blobToDataURL=b=>new Promise(ok=>{const fr=new FileReader();fr.onload=()=>
 async function imageAsDataURL(url,max){const b=await getImageBlob(url);let s=b;try{if(typeof shrink==="function")s=await shrink(b,max||1600)}catch(e){}return await blobToDataURL(s)}
 
 const absUrl=(u,base)=>{try{return new URL(u,base).href}catch(e){return ""}};
-const clean=s=>String(s||"").replace(/\s+/g," ").trim();
+/* 보이지 않는 제어 문자(백스페이스 등) · 폭 없는 공백은 빈칸으로 봐요 */
+const clean=s=>String(s||"").replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200D\u2060\uFEFF]/g," ").replace(/\s+/g," ").trim();
 const CUR={KRW:"₩",JPY:"¥",USD:"$",EUR:"€",GBP:"£"};
 function sizeKey(s){s=clean(s).toUpperCase().replace(/(\d{1,2})\s*1\/2/,"$1.5");if(/^(X{1,3}-?)?(SMALL|LARGE)$|^MEDIUM$/.test(s.trim()))s=s.trim().replace(/^(X{1,3})-?/,"$1").replace("SMALL","S").replace("MEDIUM","M").replace("LARGE","L");s=s.replace(/^(?:SIZE|사이즈)\s*[:.]?\s*(\d{1,2})(?!\d)/,"$1 ").replace(/^(\d{1,2})\s*(?:SIZE|사이즈)/,"$1 ");{const cm=s.match(/\((\d{2}(?:\.\d)?)\s*CM\)/);if(cm)return String(Math.round(+cm[1]*10))}const m=s.match(/(?:^|[\s/·\-_(])((?:XX?S|XX?L|XXXL|[SML]|FREE|F|ONE ?SIZE|\d{2,3}(?:\.\d)?|\d{1,2}(?:\.5)?))(?=$|[\s/·\-_)])/);return m?m[1]:s}
 function availOf(v){v=String(v||"").toLowerCase();if(/instock|in_stock|limitedavailability|presale|preorder/.test(v))return "in";if(/outofstock|out_of_stock|soldout|discontinued/.test(v))return "out";return "unk"}

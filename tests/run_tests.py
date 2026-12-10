@@ -162,6 +162,7 @@ def run():
           const L=JSON.parse(localStorage.getItem('archive-devlog')||'[]');const f=L.find(x=>x.k==='fail');return f?[f.url,f.msg.startsWith('사이즈표 못 가져옴')]:null}""")
         check("사이즈표 못 가져오면 문제 보내기에 링크와 함께 남기기", lg, ["https://t.test/nm", True])
         check("SMALL · MEDIUM · X-LARGE → S · M · XL", pg.evaluate(f"['SMALL','Medium','X-LARGE','XXLARGE'].map({A}.sizeKey)"), ["S", "M", "XL", "XXL"])
+        check("사이즈 앞뒤 보이지 않는 제어 문자(백스페이스 · 폭 없는 공백) 무시", pg.evaluate(f"['\\bM','L\\u200b','\\uFEFFXL','\\u0007 S'].map({A}.sizeKey)"), ["M", "L", "XL", "S"])
         check("옵션이 상품 이름(가방)이면 사이즈 대신 전체 재고", rd("https://t.test/bag", "[!!P.stock,P.whole]"), [False, "in"])
         dd = pg.evaluate("""(()=>{localStorage.removeItem('archive-issuelog');localStorage.setItem('archive-report-at','0');const t=Date.now();localStorage.setItem('archive-devlog',JSON.stringify([
           {t:t-3,k:'fail',host:'a.com',url:'https://a.com/1',msg:'사이즈표 못 가져옴 · 자켓'},{t:t-2,k:'fail',host:'a.com',url:'https://a.com/1',msg:'사이즈표 못 가져옴 · 자켓'},
@@ -421,6 +422,8 @@ def run():
           window.archivePause.pauseHost('www.slow.example',60000);let paused='';try{await window.archiveGetText('https://slow.example/p')}catch(e){paused=!!e.paused}
           return [r,h.includes('브라우저로 열기'),window.archiveProblems(it).some(x=>x.includes('공유 링크')),paused]}""")
         check("구글 화면으로 가는 공유 링크: 읽지 않고 '브라우저로 열기' 안내 · 429 쉬는 쇼핑몰은 안 읽음", g2, ["https://share.google/g1", True, True, True])
+        hs = pg.evaluate("""async()=>{window.__testPages={'https://plain.example/goods/view?no=1':'<html>ok</html>'};let t='';try{t=await window.archiveGetText('http://plain.example/goods/view?no=1')}catch(e){t='ERR '+e.message}return t}""")
+        check("http:// 주소는 https://로 읽음 (폰은 암호화 안 된 접속을 막아요)", hs, "<html>ok</html>")
         ct = pg.evaluate("""async()=>{const C=window.archiveChartForItem;const bag={id:'b1',c:'acc',s:'bag',name:'가방',sellers:[{url:'https://x.example/p'}]};const w=[];const r=await C(bag,w);
           return [r,w.join('|').includes('사이즈 없는 종류')]}""")
         check("가방 · 액세서리는 사이즈표를 찾지 않음", ct, [None, True])
