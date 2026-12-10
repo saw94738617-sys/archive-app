@@ -87,7 +87,10 @@ function pauseStore(){try{return JSON.parse(localStorage.getItem("archive-hostpa
 function pauseHost(h,ms){if(!h)return;const o=pauseStore();o[h.replace(/^www\./,"")]=Date.now()+ms;try{localStorage.setItem("archive-hostpause",JSON.stringify(o))}catch(e){}}
 function hostPaused(h){const t=pauseStore()[String(h||"").replace(/^www\./,"")]||0;return t>Date.now()?t-Date.now():0}
 window.archivePause={pauseHost,hostPaused};window.archiveGetText=(u)=>getText(u);
+/* 폰은 암호화 안 된 http:// 접속을 막아요 → 같은 주소를 https://로 읽어요 */
+const toHttps=u=>/^http:\/\//i.test(String(u||""))?"https://"+String(u).slice(7):u;
 async function getText(url,ua){
+  url=toHttps(url);
   if(window.__testPages&&url in window.__testPages){const v=window.__testPages[url];if(v===null)throw new Error("404");return v}
   /* 모든 쇼핑몰 주소는 robots.txt가 허용할 때만 읽어요 (검색 · 첫 화면 · 사이트맵 · 상품 페이지 모두) · robots.txt 자체와 앱이 쓰는 공개 서비스는 제외 */
   {let u0=null;try{u0=new URL(url)}catch(e){}
@@ -109,6 +112,7 @@ async function getText(url,ua){
     return typeof r.data==="string"?r.data:JSON.stringify(r.data)}
   const r=await fetch(url);if(!r.ok)throw new Error("HTTP "+r.status);return await r.text()}
 async function getImageBlob(url){
+  url=toHttps(url);
   if(Http){const r=await Http.get({url,headers:{"User-Agent":UA,"Referer":url},responseType:"blob",connectTimeout:15000,readTimeout:25000});
     if(r.status>=400)throw new Error("HTTP "+r.status);const b64=typeof r.data==="string"?r.data:"";const bin=atob(b64.replace(/^data:[^,]+,/,""));const a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);
     return new Blob([a],{type:(r.headers&&(r.headers["Content-Type"]||r.headers["content-type"]))||"image/jpeg"})}
@@ -117,7 +121,8 @@ const blobToDataURL=b=>new Promise(ok=>{const fr=new FileReader();fr.onload=()=>
 async function imageAsDataURL(url,max){const b=await getImageBlob(url);let s=b;try{if(typeof shrink==="function")s=await shrink(b,max||1600)}catch(e){}return await blobToDataURL(s)}
 
 const absUrl=(u,base)=>{try{return new URL(u,base).href}catch(e){return ""}};
-const clean=s=>String(s||"").replace(/\s+/g," ").trim();
+/* 보이지 않는 제어 문자(백스페이스 등) · 폭 없는 공백은 빈칸으로 봐요 */
+const clean=s=>String(s||"").replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200D\u2060\uFEFF]/g," ").replace(/\s+/g," ").trim();
 const CUR={KRW:"₩",JPY:"¥",USD:"$",EUR:"€",GBP:"£"};
 function sizeKey(s){s=clean(s).toUpperCase().replace(/(\d{1,2})\s*1\/2/,"$1.5");if(/^(X{1,3}-?)?(SMALL|LARGE)$|^MEDIUM$/.test(s.trim()))s=s.trim().replace(/^(X{1,3})-?/,"$1").replace("SMALL","S").replace("MEDIUM","M").replace("LARGE","L");s=s.replace(/^(?:SIZE|사이즈)\s*[:.]?\s*(\d{1,2})(?!\d)/,"$1 ").replace(/^(\d{1,2})\s*(?:SIZE|사이즈)/,"$1 ");{const cm=s.match(/\((\d{2}(?:\.\d)?)\s*CM\)/);if(cm)return String(Math.round(+cm[1]*10))}const m=s.match(/(?:^|[\s/·\-_(])((?:XX?S|XX?L|XXXL|[SML]|FREE|F|ONE ?SIZE|\d{2,3}(?:\.\d)?|\d{1,2}(?:\.5)?))(?=$|[\s/·\-_)])/);return m?m[1]:s}
 function availOf(v){v=String(v||"").toLowerCase();if(/instock|in_stock|limitedavailability|presale|preorder/.test(v))return "in";if(/outofstock|out_of_stock|soldout|discontinued/.test(v))return "out";return "unk"}
@@ -355,7 +360,12 @@ async function readProduct(url){
 }
 /* 개발자 기록 */
 const LOGK="archive-devlog";
-function devLog(e){if(e&&/잠깐 쉬어 달래요/.test(String(e.msg||"")))return;if((e.k==="fail"||e.k==="err")&&/Unable to resolve host|Failed to connect|timed? ?out|timeout|Network ?Error|ENOTFOUND|connection (abort|reset|refused)|인터넷/i.test(String(e.msg||"")))e={...e,k:"net"};try{const L=JSON.parse(localStorage.getItem(LOGK)||"[]");L.unshift({t:Date.now(),...e});localStorage.setItem(LOGK,JSON.stringify(L.slice(0,150)))}catch(x){}}
+function devLog(e){if(e&&/잠깐 쉬어 달래요/.test(String(e.msg||"")))return;if((e.k==="fail"||e.k==="err")&&/Unable to resolve host|Failed to connect|timed? ?out|timeout|Network ?Error|ENOTFOUND|connection (abort|reset|refused)|인터넷/i.test(String(e.msg||"")))e={...e,k:"net"};try{const L=JSON.parse(localStorage.getItem(LOGK)||"[]");L.unshift({t:Date.now(),...e});localStorage.setItem(LOGK,JSON.stringify(L.slice(0,150)))}catch(x){}
+  /* 문제 기록은 따로 모아요: '잘 읽었음' 기록이 많이 쌓여도 문제는 밀려서 지워지지 않게 · 같은 문제는 하나로 묶고 횟수만 · 최대 300개 */
+  if(/^(fail|err|warn|user)$/.test(e.k))try{const t=Date.now(),x={t,...e},k=issueKey(x);let Q=JSON.parse(localStorage.getItem(ISSK)||"[]");const o=Q.find(q=>q.key===k);
+    if(o){o.count=(o.count||1)+1;o.last=t;o.msg=String(e.msg||"").slice(0,200)}else Q.unshift({key:k,kind:e.k,host:e.host||"",url:e.url||"",msg:String(e.msg||"").slice(0,200),count:1,first:t,last:t});
+    Q.sort((a,b)=>b.last-a.last);localStorage.setItem(ISSK,JSON.stringify(Q.slice(0,300)))}catch(x){}}
+const ISSK="archive-issuelog";
 const _readProduct=readProduct;
 readProduct=async function(url){const t0=Date.now();let host="";try{host=new URL(url).hostname.replace(/^www\.|^m\./,"")}catch(e){}
   try{const P=await _readProduct(url);devLog({k:"ok",host,url,ms:Date.now()-t0,msg:[P.src.join("+")||"정보 없음",P.stock?"재고 "+Object.keys(P.stock).length+"개":"",P.images.length?"사진 "+P.images.length:"",P.chart?"실측표":""].filter(Boolean).join(" · ")});return P}
@@ -2220,8 +2230,10 @@ if(NATIVE){setTimeout(()=>rereadAfterUpdate().catch(()=>{}),20000);setInterval((
    - Claude가 고치면 파일 설명에 fixedAt=시각을 남기고, 그 전까지 생긴 문제는 '고침'으로 바뀌어요 */
 const ISSUE_FILE="아카이브 문제함.json";
 function issueKey(x){const msg=String(x.msg||"").replace(/\s*·\s*[^·]*$/,m=>/못 (가져옴|읽음|찾음)/.test(String(x.msg||""))&&x.url?"":m).trim();return [x.k==="user"?"user":x.k,x.host||"",x.url||"",msg.slice(0,120)].join("|")}
-function issueEntries(){let L=[];try{L=JSON.parse(localStorage.getItem(LOGK)||"[]")}catch(e){}const since=+(localStorage.getItem("archive-report-at")||0);
-  const by={};for(const x of L){if((x.t||0)<=since||!/^(fail|err|warn|user)$/.test(x.k))continue;const k=issueKey(x);const e=by[k]||(by[k]={key:k,kind:x.k,host:x.host||"",url:x.url||"",msg:String(x.msg||"").slice(0,200),count:0,first:x.t,last:x.t});e.count++;e.first=Math.min(e.first,x.t);e.last=Math.max(e.last,x.t)}
+function issueEntries(){let L=[],Q=[];try{L=JSON.parse(localStorage.getItem(LOGK)||"[]")}catch(e){}try{Q=JSON.parse(localStorage.getItem(ISSK)||"[]")}catch(e){}const since=+(localStorage.getItem("archive-report-at")||0);
+  /* 따로 모은 문제 기록(밀리지 않음) + 예전 기록(이번 업데이트 전에 쌓인 것) */
+  const by={};for(const q of Q){if((q.last||0)<=since)continue;by[q.key]={key:q.key,kind:q.kind,host:q.host,url:q.url,msg:q.msg,count:q.count||1,first:Math.max(q.first||0,since+1),last:q.last}}
+  for(const x of L){if((x.t||0)<=since||!/^(fail|err|warn|user)$/.test(x.k))continue;const k=issueKey(x);if(by[k]&&Q.some(q=>q.key===k))continue;const e=by[k]||(by[k]={key:k,kind:x.k,host:x.host||"",url:x.url||"",msg:String(x.msg||"").slice(0,200),count:0,first:x.t,last:x.t});e.count++;e.first=Math.min(e.first,x.t);e.last=Math.max(e.last,x.t)}
   return Object.values(by)}
 /* 사진 진단: 문제 보내기 때마다 이 기기의 사진 상태를 남기고, 빠진 사진을 드라이브에서 한 번 더 받아 봐요 */
 function photoStats(){const c={data:0,idb:0,http:0,none:0};for(const it of ITEMS){const v=String(it.photo||"");if(!v)c.none++;else if(v.startsWith("data:"))c.data++;else if(v.startsWith("idb:"))c.idb++;else c.http++}return c}
@@ -2255,12 +2267,12 @@ async function sendIssues(){try{await photoDiag()}catch(e){}const fresh=issueEnt
     const open=box.issues.filter(x=>x.status==="open").length;
     if(!fid){const c=await drive("drive/v3/files?fields=id",{method:"POST",headers:{"Content-Type":"application/json"},data:{name:ISSUE_FILE,mimeType:"application/json",description:"아카이브 앱 문제함 · Claude가 읽고 고쳐요"}},true);fid=(await c.json()).id;if(!fid)throw new Error("문제함 파일을 만들지 못했어요")}
     await drive(`upload/drive/v3/files/${fid}?uploadType=media&fields=id`,{method:"PATCH",headers:{"Content-Type":"application/json"},data:JSON.stringify(box,null,1)},true);
-    try{localStorage.setItem("archive-report-at",String(Date.now()))}catch(e){}
+    try{localStorage.setItem("archive-report-at",String(Date.now()));localStorage.removeItem(ISSK)}catch(e){}
     toast(fresh.length?`문제함에 보냈어요 · 새 문제 ${nNew}개${nAgain?` · 다시 생긴 문제 ${nAgain}개`:""} · 고칠 문제 총 ${open}개`:`새 문제는 없어요 · 고칠 문제 총 ${open}개`)}
   catch(err){/* 드라이브를 못 쓰면 예전처럼 공유 창으로 */
     const lines=fresh.sort((a,b)=>b.count-a.count).slice(0,30).map(x=>`- ${x.host||"?"} · ${x.msg}${x.count>1?" (×"+x.count+")":""}${x.url?"\n    "+x.url:""}`);
     if(!lines.length){toast("새 문제가 없어요 · 문제함 연결은 실패했어요");return}
-    toast("문제함 연결이 안 돼서 공유 창으로 보낼게요");await shareOut(`[아카이브 문제 보고] ${ver}\n`+lines.join("\n"));try{localStorage.setItem("archive-report-at",String(Date.now()))}catch(e){}}}
+    toast("문제함 연결이 안 돼서 공유 창으로 보낼게요");await shareOut(`[아카이브 문제 보고] ${ver}\n`+lines.join("\n"));try{localStorage.setItem("archive-report-at",String(Date.now()));localStorage.removeItem(ISSK)}catch(e){}}}
 window.archiveIssues={issueKey,issueEntries,devLog};window.archiveSync={mergeRemote};
 /* 한 번만: 예전 버전에서 빠진 사진을 되찾으려고 드라이브 기록을 다시 합쳐요 */
 try{if(!localStorage.getItem("archive-photofix1")){G.syncMod="";saveG();localStorage.setItem("archive-photofix1","1")}}catch(e){}
