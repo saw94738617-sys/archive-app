@@ -150,7 +150,16 @@ function availOf(v){v=String(v||"").toLowerCase();if(/instock|in_stock|limitedav
 function parseLD(doc){const out=[];doc.querySelectorAll('script[type="application/ld+json"]').forEach(s=>{try{const j=JSON.parse(s.textContent.trim());const walk=x=>{if(!x)return;if(Array.isArray(x))return x.forEach(walk);if(typeof x!=="object")return;if(x["@graph"])walk(x["@graph"]);const t=x["@type"];if(t==="Product"||(Array.isArray(t)&&t.includes("Product"))||t==="ProductGroup")out.push(x);if(x.hasVariant)walk(x.hasVariant)};walk(j)}catch(e){}});return out}
 function meta(doc,...names){for(const n of names){const el=doc.querySelector(`meta[property="${n}"],meta[name="${n}"],meta[itemprop="${n}"]`);if(el&&el.content)return clean(el.content)}return ""}
 
-function findChart(doc){
+/* 글자 기호 표: 'SIZE | A | B | C …' 칸 + 'A 어깨 / B 가슴 둘레 / C 밑단 …' 안내 → 기호를 치수 이름으로 바꿔 읽어요
+   (A부터 이어진 기호 3개 이상 · 그중 2개 이상이 치수 이름일 때만 · S · M · L · F는 사이즈와 헷갈려서 안 바꿔요) */
+function letterLegend(doc){const LBN=/(총장|기장|어깨|가슴|소매|화장|허리|엉덩이|힙|허벅지|밑위|밑단|인심|길이|너비|폭|높이|둘레|width|length|chest|shoulder|sleeve|waist|hip|thigh|rise|hem|inseam)/i;
+  const map={};for(const ln of docText(doc).split("\n"))for(const pt of ln.split(/\s*[\/|,·]\s*|\s{2,}/)){const m=pt.trim().match(/^([A-Z])\s*[.:)\-]?\s+([^\d\/|,]{1,12})$/);
+    if(m&&!map[m[1]]&&LBN.test(m[2]))map[m[1]]=m[2].replace(/\s+/g," ").trim()}
+  let n=0;while(map[String.fromCharCode(65+n)])n++;if(n<3)return null;const out={};for(let i=0;i<n;i++){const k=String.fromCharCode(65+i);if(!/[SMLF]/.test(k))out[k]=map[k]}return out}
+function withLegend(doc){let lg=null;try{lg=letterLegend(doc)}catch(e){}if(!lg||!doc.body)return doc;const d=doc.cloneNode(true);let hit=0;
+  d.body.querySelectorAll("td,th,li,span,div,p,dt,dd").forEach(el=>{if(el.children.length)return;const t=clean(el.textContent);if(lg[t]){el.textContent=lg[t];hit++}});return hit>=2?d:doc}
+window.archiveLetterLegend=letterLegend;
+function findChart(doc){doc=withLegend(doc);
   const SZ=/^(XX?S|XX?L|XXXL|[SML]|FREE|F|\d{1,3}(\.\d)?|[0-9]{2}\/[0-9]{2}|US ?\d+(\.5)?|EU ?\d+|JP ?\d+)$/i,LB=/(총장|기장|어깨|가슴|소매|허리|엉덩이|힙|허벅지|밑위|밑단|발|길이|너비|폭|높이|width|length|chest|shoulder|sleeve|waist|hip|thigh|rise|hem|inseam|着丈|総丈|肩幅|身幅|袖丈|ウエスト|ウェスト|ヒップ|股上|股下|ワタリ|わたり|裾幅|足長)/i;
   /* 사이즈마다 표가 따로 있는 쇼핑몰: '5' 글자 + [가슴 단면|59][총장|71] 표, '6' + 표 … → 하나로 합쳐요 */
   {const kv=[];const near=t=>{const c=t.querySelector("caption");if(c&&SZ.test(clean(c.textContent)))return clean(c.textContent);
@@ -362,7 +371,10 @@ async function readProduct(url){
   /* 카페24는 대표 사진(xans-product-image)과 추가 사진(xans-product-addimage)이 따로 있어요 · 추가 사진까지 먼저 담고, 상세 설명 이미지는 그다음 */
   doc.querySelectorAll(".xans-product-image img, .xans-product-addimage img, [class*=addimage] img, [class*=AddImage] img, .product-image img, .product__media img, [class*=gallery] img, [class*=Gallery] img").forEach(im=>{if(imgs.length<14)addI(im.getAttribute("ec-data-src")||im.getAttribute("data-src")||im.getAttribute("src"))});
   doc.querySelectorAll("#prdDetail img").forEach(im=>{if(imgs.length<14)addI(im.getAttribute("ec-data-src")||im.getAttribute("data-src")||im.getAttribute("src"))});
-  P.images=[...new Set(imgs.filter(u=>/^https?:/.test(u)&&!/(logo|icon|sprite|blank|spacer)\b/i.test(u)).map(u=>/cafe24|poxo\.com|\/web\/product\//.test(u)?u.replace(/\/product\/(extra\/)?(small|medium|tiny)\//,"/product/$1big/"):u))];
+  /* 카페24 추가 사진은 작은 사진 → 큰 사진 주소로 · 대표 사진의 작은 사진은 큰 사진과 파일 이름이 달라서(주소를 바꾸면 깨진 사진) 큰 사진이 이미 있으면 빼고, 없으면 그대로 */
+  {const c24=u=>/cafe24|poxo\.com|\/web\/product\//.test(u);const okI=imgs.filter(u=>/^https?:/.test(u)&&!/(logo|icon|sprite|blank|spacer)\b/i.test(u));
+    const hasBig=okI.some(u=>c24(u)&&/\/product\/big\//.test(u));
+    P.images=[...new Set(okI.filter(u=>!(hasBig&&c24(u)&&/\/product\/(small|medium|tiny)\//.test(u))).map(u=>c24(u)?u.replace(/\/product\/extra\/(small|medium|tiny)\//,"/product/extra/big/"):u))]}
   let offers=[];lds.forEach(x=>{const o=x.offers;if(o)offers=offers.concat(Array.isArray(o)?o:[o]);if(x.hasVariant)[].concat(x.hasVariant).forEach(v=>{if(v.offers)offers=offers.concat([].concat(v.offers).map(o=>({...o,name:o.name||v.name,size:v.size,color:v.color||(v.additionalProperty&&[].concat(v.additionalProperty).filter(a=>/colou?r|색/i.test(a.name||"")).map(a=>a.value)[0])||""})))})});
   const o0=offers.find(o=>o.price!=null||o.lowPrice!=null)||{};
   const pr=o0.price!=null?o0.price:o0.lowPrice;P.price=pr!=null?+String(pr).replace(/[^\d.]/g,""):null;P.currency=o0.priceCurrency||"";
