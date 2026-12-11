@@ -295,6 +295,13 @@ async function shopifyData(url,html){if(!/cdn\.shopify\.com|Shopify\.theme|shopi
 
 /* 옵션 이름이 사이즈가 아니라 상품 이름 · 모델명인 재고(가방 등) → 전체 재고 "in"/"out" · 사이즈 재고면 null
    (폰 배경 재고 확인도 같은 기준 · 얼리뮤 가방처럼 상품 이름이 사이즈 자리에 들어가지 않게) */
+/* 고도몰 쇼핑몰: 옵션 칸(optionSnoInput) 값이 '번호||가격||…||재고수^|^옵션이름' 모양 → 재고수 0 · 품절 글자 · 선택 막힘이면 품절 */
+function godoStock(doc){const sel=doc.querySelector('select[name="optionSnoInput"]');if(!sel)return null;const st={};
+  for(const o of sel.querySelectorAll("option")){const v=o.getAttribute("value")||"";if(!v||!v.includes("^|^"))continue;const [left,nm0]=v.split("^|^");const nm=clean(nm0||o.textContent).replace(/\s*\[?(품절|sold\s*out)\]?\s*/ig,"").trim();if(!nm)continue;
+    const f=left.split("||");const cnt=f.length>=4?f[f.length-1]:"";const soldTxt=/품절|sold\s*out/i.test(o.textContent+" "+nm0);
+    st[nm]=(o.disabled||soldTxt||(cnt!==""&&/^\d+$/.test(cnt)&&+cnt<=0))?"out":"in"}
+  return Object.keys(st).length?st:null}
+window.archiveGodoStock=godoStock;
 function sizelessWhole(stock){const ks=Object.keys(stock||{});if(!ks.length)return null;const sizeLike=k=>!(String(k).trim().length>12||/\s.*\s/.test(String(k).trim()))&&/^(XX?S|XX?L|XXXL|[2-4]XL|[SML]|FREE|F|ONE ?SIZE|O\/S|\d{1,3}(\.\d)?|US ?\d+(\.5)?|EU ?\d+|UK ?\d+(\.5)?|JP ?\d+)$/i.test(sizeKey(k));
   if(ks.every(k=>!sizeLike(k))&&ks.some(k=>k.length>8||/\s.*\s/.test(k)))return ks.some(k=>stock[k]==="in")?"in":"out";return null}
 /* 사이즈 사이에 상품 이름 같은 긴 옵션이 섞인 경우(가방 · 소품): 사이즈처럼 생긴 것만 남겨요 → 바뀌었으면 새 재고, 아니면 null */
@@ -310,9 +317,11 @@ async function readProduct(url){
   const br=ld.brand||([].concat(ld.hasVariant||[])[0]||{}).brand;P.brand=clean(typeof br==="string"?br:br&&br.name)||meta(doc,"product:brand","og:brand");
   P.shop=meta(doc,"og:site_name");
   const imgs=[];const addI=v=>{if(!v)return;if(Array.isArray(v))return v.forEach(addI);if(typeof v==="object")return addI(v.url||v.contentUrl);const a=absUrl(v,url);if(a&&!imgs.includes(a))imgs.push(a)};
-  lds.forEach(x=>addI(x.image));doc.querySelectorAll('meta[property="og:image"],meta[property="og:image:secure_url"],meta[name="twitter:image"]').forEach(m=>addI(m.content));
+  lds.forEach(x=>{addI(x.image);[].concat(x.hasVariant||[]).forEach(v=>v&&addI(v.image))});doc.querySelectorAll('meta[property="og:image"],meta[property="og:image:secure_url"],meta[name="twitter:image"]').forEach(m=>addI(m.content));
   /* 상세 이미지 후보(상품 영역 큰 사진) */
-  doc.querySelectorAll(".xans-product-image img, .product-image img, .product__media img, [class*=gallery] img, [class*=Gallery] img, #prdDetail img").forEach(im=>{if(imgs.length<14)addI(im.getAttribute("data-src")||im.getAttribute("src"))});
+  /* 카페24는 대표 사진(xans-product-image)과 추가 사진(xans-product-addimage)이 따로 있어요 · 추가 사진까지 먼저 담고, 상세 설명 이미지는 그다음 */
+  doc.querySelectorAll(".xans-product-image img, .xans-product-addimage img, [class*=addimage] img, [class*=AddImage] img, .product-image img, .product__media img, [class*=gallery] img, [class*=Gallery] img").forEach(im=>{if(imgs.length<14)addI(im.getAttribute("ec-data-src")||im.getAttribute("data-src")||im.getAttribute("src"))});
+  doc.querySelectorAll("#prdDetail img").forEach(im=>{if(imgs.length<14)addI(im.getAttribute("ec-data-src")||im.getAttribute("data-src")||im.getAttribute("src"))});
   P.images=[...new Set(imgs.filter(u=>/^https?:/.test(u)&&!/(logo|icon|sprite|blank|spacer)\b/i.test(u)).map(u=>/cafe24|poxo\.com|\/web\/product\//.test(u)?u.replace(/\/product\/(extra\/)?(small|medium|tiny)\//,"/product/$1big/"):u))];
   let offers=[];lds.forEach(x=>{const o=x.offers;if(o)offers=offers.concat(Array.isArray(o)?o:[o]);if(x.hasVariant)[].concat(x.hasVariant).forEach(v=>{if(v.offers)offers=offers.concat([].concat(v.offers).map(o=>({...o,name:o.name||v.name,size:v.size,color:v.color||(v.additionalProperty&&[].concat(v.additionalProperty).filter(a=>/colou?r|색/i.test(a.name||"")).map(a=>a.value)[0])||""})))})});
   const o0=offers.find(o=>o.price!=null||o.lowPrice!=null)||{};
@@ -328,12 +337,16 @@ async function readProduct(url){
     P.brand=P.brand||sh.brand;
     const sus=P.price!=null&&(!P.currency||/KRW/i.test(P.currency))&&P.price<1000;
     if((P.price==null||sus)&&sh.price!=null){P.price=sh.price;P.currency=sh.currency}sh.images.forEach(u=>{if(!P.images.includes(u))P.images.push(u)});if(sh.stock)P.stock=sh.stock}
+  if(!P.stock){const gs=godoStock(doc);if(gs){P.stock=gs;P.src.push("고도몰 옵션 재고")}}
   if(!P.stock){const os=optionStock(doc);if(os){P.stock=os;P.src.push("옵션 품절 표시")}}
   if(!P.stock){const ss=scriptStock(html);if(ss){P.stock=ss;P.src.push("페이지 상품 데이터")}}
   /* 옵션이 사이즈가 아니라 상품 이름 · 모델명인 경우(가방 등): 사이즈 재고 대신 '전체 재고'로 */
   if(P.stock){const sw=sizelessWhole(P.stock);if(sw){P.whole=sw;delete P.stock;P.src.push("사이즈 없는 상품")}else{const d=dropNameKeys(P.stock);if(d)P.stock=d}}
   /* 주문 제작(커스텀 · 오더메이드): 재고 개념이 없는 상품 */
-  try{const d2=doc.cloneNode(true);d2.querySelectorAll("script,style,noscript,footer,header,nav").forEach(n=>n.remove());const bt=clean(d2.body?d2.body.textContent:"");
+  try{const d2=doc.cloneNode(true);d2.querySelectorAll("script,style,noscript,footer,header,nav").forEach(n=>n.remove());
+    /* 문의 게시판 · 후기 · 교환/반품/배송 안내 칸은 빼고 봐요 (쇼핑몰 기본 안내문의 '개별 주문제작상품' 같은 문장에 안 걸리게) */
+    d2.querySelectorAll('[class*=qna],[id*=qna],[class*=review],[id*=review],[class*=board],[id*=board],[class*=exchange],[class*=refund],[class*=return_],[class*=delivery],[class*=guide_],[id*=guide]').forEach(n=>{if(!n.querySelector('select,[class*=option]'))n.remove()});
+    const bt=clean(d2.body?d2.body.textContent:"").split(/(?<=[.。!?])\s+|\s+-\s+|\s*[·•]\s+/).filter(x=>!/교환|반품|환불|청약\s*철회|취소|배송비|불가능\s*합니다|불가합니다|A\/S|답변\s*완료/.test(x)).join(" ");
     if(!P.stock&&/주문\s*(과|후|시|즉시|하시면|이\s*들어오면)?\s*(동시에|바로)?\s*제작(?!\s*(은|이)?\s*(불가|안\s*돼|안\s*됩|하지\s*않))|주문\s*제작(?!\s*(은|이)?\s*(불가|안\s*돼|안\s*됩|하지\s*않))|제작(이|에)?\s*(되며|됩니다|들어가|기간|소요)|\d+\s*(주|일|영업일)\s*(정도|가량|이상)?\s*(소요|걸립)|커스텀\s*(오더|제작|부츠|슈즈)?|오더\s*메이드|수\s*제작|비스포크|made[\s-]*to[\s-]*order|bespoke|custom\s*order|\bMTO\b/i.test(bt+" "+P.name)){P.mto=true;P.src.push("주문 제작")}
     if(P.mto)P.closed=/(주문|오더|접수)\s*(이\s*)?(마감|종료|중단)|판매\s*(중지|종료)/.test(bt)}catch(e){}
   if(!P.stock){try{const i=html.search(/"(?:soldOut|isSoldOut|sold_out|stockQuantity|inventory)"/i);if(i>=0)devLog({k:"info",host:new URL(url).hostname,msg:"재고 데이터 모양: "+html.slice(Math.max(0,i-160),i+160).replace(/\s+/g," ")})}catch(e){}}
@@ -1657,9 +1670,12 @@ function sizePairsFrom(text){const t=String(text||"").replace(/(\d{1,2})\s*1\/2/
 const SZ_WORD=/사이즈|SIZE|실측|총장|어깨|가슴|허리|발볼|발길이|굽|소매|기장|width|length/i;
 async function slicesOf(url){const b=await getImageBlob(url);const bm=await createImageBitmap(b);const W=bm.width,H=bm.height;if(W<200||H<150)return [];
   const k=Math.min(1,1200/W),sw=Math.round(W*k),step=1600,out=[];const total=Math.round(H*k);
-  for(let y=0;y<total&&out.length<8;y+=step-200){const h=Math.min(step,total-y);const c=document.createElement("canvas");c.width=sw;c.height=h;
+  /* 긴 이미지 한 장도 전체를 조각으로 나눠요 · 너무 길면 위쪽 4조각 + 아래쪽 8조각 (사이즈표는 맨 아래에 있는 경우가 많아요) */
+  const ys=[];for(let y=0;y<total;y+=step-200)ys.push(y);const pick=ys.length<=12?ys:[...ys.slice(0,4),...ys.slice(-8)];
+  for(const y of pick){const h=Math.min(step,total-y);if(h<80)continue;const c=document.createElement("canvas");c.width=sw;c.height=h;
     c.getContext("2d").drawImage(bm,0,y/k,W,h/k,0,0,sw,h);out.push(c.toDataURL("image/jpeg",0.88))}
   return out}
+window.archiveSlicePick=(H,W)=>{const k=Math.min(1,1200/W),total=Math.round(H*k),ys=[];for(let y=0;y<total;y+=1400)ys.push(y);return ys.length<=12?ys:[...ys.slice(0,4),...ys.slice(-8)]};
 async function chartFromDetail(urls){let n=0;
   /* 사이즈표는 상세 이미지 아래쪽에 있는 경우가 많아서: 뒤쪽 이미지부터 보고, 그다음 앞쪽 (최대 14장 · 조각 40개) */
   const tail=urls.slice(-7).reverse(),head=urls.slice(0,Math.max(0,urls.length-7));const order=[...new Set([...tail,...head])].slice(0,14);
@@ -2032,11 +2048,13 @@ function cutoutFrom(img){const MAX=640;let w=img.naturalWidth,h=img.naturalHeigh
       for(let x=0;x<w;x++){let acc=0;for(let y=-r;y<=r;y++)acc+=H[Math.min(h-1,Math.max(0,y))*w+x];for(let y=0;y<h;y++){O[y*w+x]=acc/(2*r+1);acc+=H[Math.min(h-1,y+r+1)*w+x]-H[Math.max(0,y-r)*w+x]}}return O};
     const M=box(Y,1),A=new Float32Array(N);for(let i=0;i<N;i++)A[i]=Math.abs(Y[i]-M[i]);return {T:box(A,2),M}})();
   const T=TM.T,MY=TM.M;const smooth=i=>T[i]<3.6;
-  const isBg=i=>{const dd=dist(i);return dd<18||(dd<48&&smooth(i))};
+  const chromaClose=j=>{const r=d[j*4],g=d[j*4+1],b=d[j*4+2];return Math.abs((r-g)-(bg[0]-bg[1]))+Math.abs((g-b)-(bg[1]-bg[2]))<14};
+  const isBg=i=>{const dd=dist(i);return dd<18||(dd<48&&smooth(i)&&chromaClose(i))};
   /* 조명 때문에 배경이 위아래로 조금씩 어두워져도(그라데이션) 옆 칸과 거의 같고 매끈하면 배경으로 이어가요 */
   const near2=(i,j)=>Math.abs(MY[i]-MY[j])*3; /* 잡티를 고른 밝기로 비교 */
   const lowC=i=>Math.max(d[i*4],d[i*4+1],d[i*4+2])-Math.min(d[i*4],d[i*4+1],d[i*4+2])<28;
-  const grow=(i,j)=>isBg(j)||(smooth(j)&&lowC(j)&&dist(j)<110&&near2(i,j)<12);
+  /* 그라데이션으로 이어 갈 때는 배경과 '색 기운'이 같아야 해요 (회색 배경 → 회색만) · 크림 · 베이지처럼 따뜻한 밝은 옷은 배경으로 안 먹어요 */
+  const grow=(i,j)=>isBg(j)||(smooth(j)&&lowC(j)&&chromaClose(j)&&dist(j)<110&&near2(i,j)<12);
   const TOL=48;let near=0;for(const i of border)if(dist(i)<TOL||(smooth(i)&&lowC(i)&&dist(i)<110))near++;if(near/border.length<0.88){window.__cutWhy="border "+(near/border.length).toFixed(2);return null} /* 배경이 고르지 않으면 그대로 */
   const mask=new Uint8Array(N),st=new Int32Array(N);let sp=0;for(const i of border)if(!mask[i]&&(isBg(i)||(smooth(i)&&lowC(i)&&dist(i)<110))){mask[i]=1;st[sp++]=i}
   while(sp){const i=st[--sp],x=i%w;const nb=[x>0?i-1:-1,x<w-1?i+1:-1,i-w,i+w];for(const j of nb)if(j>=0&&j<N&&!mask[j]&&grow(i,j)){mask[j]=1;st[sp++]=j}}
@@ -2059,7 +2077,7 @@ function cutoutFrom(img){const MAX=640;let w=img.naturalWidth,h=img.naturalHeigh
 async function photoData(u){if(!u)return null;if(u.startsWith("data:"))return u;if(u.startsWith("idb:"))return null;if(!NATIVE)return null;try{return await blobToDataURL(await getImageBlob(u))}catch(e){return null}}
 let cutBusy=false;
 async function makeCutouts(){if(cutBusy)return;cutBusy=true;let n=0;
-  try{for(const it of ITEMS){const src=it.photo;if(!src||String(src).startsWith("idb:"))continue;const sig="c3:"+hashStr(String(src).slice(0,200)+String(src).length);
+  try{for(const it of ITEMS){const src=it.photo;if(!src||String(src).startsWith("idb:"))continue;const sig="c4:"+hashStr(String(src).slice(0,200)+String(src).length);
       if(it.cutOf===sig)continue;if(!NATIVE&&!String(src).startsWith("data:"))continue;
       const data=await photoData(src);if(!data)continue;
       const img=await new Promise(ok=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>ok(null);i.src=data});if(!img)continue;
