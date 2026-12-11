@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>아카이브</title>
-<script>window.ARCHIVE_VERSION="0.1.178 웹";window.ARCHIVE_WEB=true;document.documentElement.classList.add("pcmode");window.ARCHIVE_GOOGLE_CLIENT="628094550104-csrvkgbh1glas2sssvhco52g6qm3bdiq.apps.googleusercontent.com";</script>
+<script>window.ARCHIVE_VERSION="0.1.179 웹";window.ARCHIVE_WEB=true;document.documentElement.classList.add("pcmode");window.ARCHIVE_GOOGLE_CLIENT="628094550104-csrvkgbh1glas2sssvhco52g6qm3bdiq.apps.googleusercontent.com";</script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Cormorant+Garamond:ital,wght@0,500;1,500&family=Noto+Sans+KR:wght@400;500;700;900&family=Noto+Serif+KR:wght@400;600&family=IBM+Plex+Mono:wght@400;600&display=swap">
 <style>
 /* Layout: mobile-first app screen. Full-bleed moving film hero with a transparent top bar (☰ 🔍 · logo · ＋ ♡), then a Pinterest-style masonry of items. Categories live in the ☰ drawer. Single look, denim-label palette. */
@@ -1752,6 +1752,7 @@ function shortLbl(t){t=String(t||"").replace(/\s*\([^)]*\)\s*/g," ").trim();cons
 function chartHTML(it){
   if(!it.chart&&!it.chartImg)return"";
   let tbl="";
+  if(it.chart&&!it.chartGen&&window.archiveNormChart){const c=window.archiveNormChart(it.chart,it.c);if(c&&c!==it.chart)it={...it,chart:c}}
   if(it.chart){const cols=it.chart.cols,pre=it.chart.unit==="US"?"US ":"";
     const bi=it.kind==="arc"&&it.size?cols.findIndex(c=>szNorm(c)===szNorm(it.size)):-1;
     const my=myCols(it),mis=my.names.map(n=>cols.indexOf(n));
@@ -2151,7 +2152,7 @@ document.addEventListener("keydown",e=>{if(e.key!=="Escape")return;
 <script>
 /* ===== 1) 내 옷 실측과 비교 · 2) 재입고·가격 알림 · 3) 관리·수선 기록 ===== */
 const CATNAME=c=>(CATS.find(x=>x.id===c)||{}).name||c;
-const lblN=s=>String(s||"").replace(/\(.*?\)|\s/g,"").replace(/^기장$/,"총장");
+const lblN=s=>String(window.archiveNormLabel?window.archiveNormLabel(s):s||"").replace(/\(.*?\)|\s/g,"").replace(/^기장$/,"총장");
 const numOf=v=>{const n=parseFloat(String(v||"").replace(/,/g,""));return isNaN(n)?null:n};
 function refFor(c){const r=refs[c];if(!r)return null;
   if(r.kind==="custom"){const vals={};Object.entries(r.vals||{}).forEach(([k,v])=>{const n=numOf(v);if(n!=null)vals[lblN(k)]=n});return Object.keys(vals).length?{name:r.name||"직접 잰 옷",size:"",vals,id:null}:null}

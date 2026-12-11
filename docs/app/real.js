@@ -207,6 +207,34 @@ function chartFromLines(txt,SZ,LB){
    줄 맨 앞이 사이즈이고 뒤에 '치수 이름 숫자'가 둘 이상이면 사이즈표로 모아요 · 일본어 · 영어 치수 이름은 한국어로 */
 const LB_KO=[[/ウエスト|ウェスト|waist/i,"허리"],[/股上|\brise\b/i,"밑위"],[/わたり|ワタリ|渡り|thigh/i,"허벅지"],[/股下|inseam/i,"인심"],[/裾幅|\bhem\b|leg ?opening/i,"밑단"],[/着丈|総丈|body ?length|^length$|^total ?length$/i,"총장"],[/身幅|chest|bust|pit ?to ?pit/i,"가슴"],[/肩幅|shoulder/i,"어깨"],[/袖丈|sleeve/i,"소매"],[/ヒップ|\bhips?\b/i,"엉덩이"]];
 function lbKo(l){l=String(l||"").replace(/[\s:：]+$/,"").trim();if(/[가-힣]/.test(l))return l;for(const [re,ko] of LB_KO)if(re.test(l))return ko;return l}
+/* ---------- 사이즈표 통일: 어디서 가져오든 같은 모양으로 ----------
+   항목 이름은 한국어 하나로 · 카테고리별 순서 고정 · 숫자는 cm 숫자만(인치는 cm로) · 숫자가 아닌 칸은 빈칸 · 사이즈는 작은 것부터 */
+const NORM_LB=[[/화장|裄丈|ゆき丈|sleeve\s*length\s*\(?\s*화장|from\s*neck|cb\s*sleeve|뒷\s*목|목\s*뒤|중심\s*~?\s*소매|소매\s*끝까지/i,"화장"],[/총\s*장|총\s*길이|기장|^길이$|着丈|総丈|全長|^length$|total\s*length|body\s*length|^back\s*length|^length\b(?!.*sleeve)/i,"총장"],
+  [/어깨|肩幅|shoulder/i,"어깨"],[/가슴|身幅|胸囲|バスト|chest|bust|pit\s*to\s*pit/i,"가슴"],[/소매|袖丈|袖|sleeve/i,"소매"],[/허리|ウエスト|ウェスト|waist/i,"허리"],
+  [/엉덩이|힙|ヒップ|\bhips?\b/i,"엉덩이"],[/허벅지|わたり|ワタリ|渡り|thigh/i,"허벅지"],[/밑\s*위|股上|\brise\b/i,"밑위"],[/밑\s*단|裾幅|裾|\bhem\b|leg\s*opening/i,"밑단"],[/인심|股下|inseam/i,"인심"]];
+const ORDER_TOP=["총장","어깨","가슴","소매","화장","허리","엉덩이","밑단"],ORDER_BOT=["허리","엉덩이","허벅지","밑위","밑단","총장","인심"];
+/* '단면'(반 둘레)은 둘레와 숫자가 2배 차이라 구분해서 남겨요: 가슴 단면 → 가슴단면 */
+function normLabel(l){l=String(l||"").replace(/\(?\s*(cm|센치|inch|in)\s*\)?/ig,"").replace(/[:：\s]+$/,"").trim();for(const [re,ko] of NORM_LB)if(re.test(l))return ko+(/단면|half|flat|身幅/i.test(l)&&ko!=="어깨"&&!/身幅/.test(l)?"단면":"");return l}
+const baseLb=l=>String(l).replace(/단면$/,"");
+function normNum(v,inch){const m=String(v==null?"":v).replace(/,/g,".").match(/\d{1,3}(?:\.\d{1,2})?/);if(!m)return "";let n=+m[0];if(inch)n=n*2.54;if(!(n>0&&n<400))return "";return String(Math.round(n*10)/10)}
+const SZ_ORD=["XXS","XS","S","M","L","XL","XXL","XXXL","2XL","3XL","4XL"];
+function sizeRank(c){const t=String(c).toUpperCase().replace(/\s+/g,"");const n=t.match(/^(\d{1,3}(?:\.\d)?)/);if(n)return +n[1];const k=t.replace(/[()]/g,"");const i=SZ_ORD.indexOf(k);return i>=0?1000+i:2000}
+function normChart(ch,cat){if(!ch||!Array.isArray(ch.rows)||!Array.isArray(ch.cols))return ch;
+  if(ch.unit==="US"||cat==="shoes"||ch.rows.some(r=>/\(mm\)|^JP|^US|^EU|^UK|^KR/i.test(String(r[0]))))return ch; /* 신발 환산표는 그대로 */
+  const inch=/inch|인치|\bin\b/i.test(JSON.stringify(ch.rows.map(r=>r[0]))+String(ch.unit||""));
+  const cols=ch.cols.map(c=>String(c).replace(/\s+/g,"").replace(/^SIZE/i,"")||String(c));
+  const by={};const extra=[];
+  for(const r of ch.rows){const lb=normLabel(r[0]);if(!lb)continue;const vals=cols.map((_,i)=>normNum(r[i+1],inch));if(!vals.some(Boolean))continue;
+    let key=lb;if(by[key]&&by[key].some((v,i)=>v&&vals[i]&&v!==vals[i])){key=String(r[0]).replace(/\s+/g," ").trim();if(by[key])continue}
+    if(by[key]){by[key]=by[key].map((v,i)=>v||vals[i])}else{by[key]=vals;if(!NORM_LB.some(([,ko])=>ko===baseLb(key)))extra.push(key)}}
+  const bot=/^(bottom|pants|bt)$/i.test(String(cat||""))||(!cat&&by["밑위"]&&by["허벅지"]);const order=bot?ORDER_BOT:ORDER_TOP;
+  const known=Object.keys(by).filter(l=>!extra.includes(l));known.sort((a,b)=>{const ia=order.indexOf(baseLb(a)),ib=order.indexOf(baseLb(b));return (ia<0?99:ia)-(ib<0?99:ib)});
+  const labels=[...known,...extra];
+  /* 사이즈는 작은 것부터 · 값이 하나도 없는 사이즈 칸은 빼요 */
+  const idx=cols.map((c,i)=>i).filter(i=>labels.some(l=>by[l][i]));idx.sort((a,b)=>sizeRank(cols[a])-sizeRank(cols[b])||a-b);
+  if(!labels.length||!idx.length)return ch;
+  const out={cols:idx.map(i=>cols[i]),rows:labels.map(l=>[l,...idx.map(i=>by[l][i])])};for(const k in ch)if(!(k in out)&&k!=="unit"&&k!=="norm")out[k]=ch[k];return out}
+window.archiveNormChart=normChart;window.archiveNormLabel=normLabel;
 function chartFromSizeLines(ls){const LBL=/(총장|기장|어깨|가슴|소매|허리|엉덩이|힙|허벅지|밑위|밑단|인심|길이|너비|폭|높이|width|length|chest|shoulder|sleeve|waist|hip|thigh|rise|hem|inseam|着丈|総丈|肩幅|身幅|袖丈|ウエスト|ウェスト|ヒップ|股上|股下|わたり|ワタリ|渡り|裾幅)/i;
   const SZW={"XXSMALL":"XXS","XSMALL":"XS","X-SMALL":"XS","SMALL":"S","MEDIUM":"M","LARGE":"L","XLARGE":"XL","X-LARGE":"XL","XXLARGE":"XXL","XX-LARGE":"XXL"};
   const by={},cols=[],labels=[];
@@ -341,6 +369,8 @@ async function readProduct(url){
     const sus=P.price!=null&&(!P.currency||/KRW/i.test(P.currency))&&P.price<1000;
     if((P.price==null||sus)&&sh.price!=null){P.price=sh.price;P.currency=sh.currency}sh.images.forEach(u=>{if(!P.images.includes(u))P.images.push(u)});if(sh.stock)P.stock=sh.stock}
   if(!P.stock){const gs=godoStock(doc);if(gs){P.stock=gs;P.src.push("고도몰 옵션 재고")}}
+  /* 고도몰 모바일 페이지는 사이즈 정보를 화면을 연 뒤에 따로 불러와요 → 같은 쇼핑몰의 PC용 공개 페이지에서 재고를 읽어요 */
+  if(!P.stock&&Http&&/\/goods\/goods_view\.php/i.test(url)&&!doc.querySelector('select[name="optionSnoInput"]')){try{const alt=url.replace(/\/\/m\./i,"//");const h2=await getText(alt,UA_PC);const gs=godoStock(new DOMParser().parseFromString(h2,"text/html"));if(gs){P.stock=gs;P.src.push("PC 페이지 재고")}}catch(e){}}
   if(!P.stock){const os=optionStock(doc);if(os){P.stock=os;P.src.push("옵션 품절 표시")}}
   if(!P.stock){const ss=scriptStock(html);if(ss){P.stock=ss;P.src.push("페이지 상품 데이터")}}
   /* 옵션이 사이즈가 아니라 상품 이름 · 모델명인 경우(가방 등): 사이즈 재고 대신 '전체 재고'로 */
@@ -367,7 +397,7 @@ async function readProduct(url){
     const pick=sel=>{for(const el of doc.querySelectorAll(sel)){if(el.closest("del,s,strike,.consumer,.org_price,.origin_price,.original_price,.before_price"))continue;const m=clean(el.textContent).match(RX);if(m){P.price=+(m[1]||m[2]).replace(/,/g,"");P.currency=P.currency||"KRW";P.src.push("가격 글자");return true}}return false};
     pick('#span_product_price_text,.item_price,.prd_price,.price_info .price,.prdPrice,.price strong,strong.price,.sale_price,.real_price,.price')||pick('[class*="price" i]')}
   if(!P.stock&&offers.length===1&&offers[0].availability)P.whole=availOf(offers[0].availability);
-  P.chart=findChart(doc);if(P.chart)P.src.push("실측표");P.htmlLen=html.length;
+  P.chart=normChart(findChart(doc));if(P.chart)P.src.push("실측표");P.htmlLen=html.length;
   /* 모바일 화면에 상세 설명이 안 들어 있는 쇼핑몰(카페24 일부): 같은 페이지의 PC 화면으로 한 번 더 */
   if(!P.chart&&Http&&/cafe24|EC_SDE|ec-base|\/product\/detail\.html|\/product\/[^/]+\/\d+\//i.test(html+" "+url)){try{const h2=await getText(url,UA_PC);const c2=findChart(new DOMParser().parseFromString(h2,"text/html"));if(c2){P.chart=c2;P.src.push("실측표(PC)")}}catch(e){}}
   try{P.sizePairs=sizePairsFrom((doc.body&&doc.body.textContent||"").replace(/\s+/g," "))}catch(e){}
@@ -494,7 +524,7 @@ function fillBlanks(it,P,s){let ch=false;if(it.offMiss&&s&&s.url){delete it.offM
   if(P.brand&&!String(it.brand||"").trim()){it.brand=brandTail(P.brand);ch=true}
   if(!it.photo&&P.images&&P.images[0]){it.photo=P.images[0];ch=true}
   if(!String(it.price||"").trim()&&P.price!=null){const fp=fmtPrice(P.price,P.currency);if(fp){it.price=fp;ch=true}}
-  if(!it.chart&&P.chart&&P.chart.rows&&P.chart.rows.length){it.chart=P.chart;ch=true}
+  if(!it.chart&&P.chart&&P.chart.rows&&P.chart.rows.length){it.chart=normChart(P.chart,it.c);ch=true}
   if(it.catGuess&&typeof CAT_GUESS!=="undefined"&&it.name&&!nameIsBlank(it.name)){const g=CAT_GUESS.find(([id,re])=>CATS.some(c=>c.id===id)&&re.test(it.name));if(g){it.c=g[0];const sb=g[2].find(([sid,re])=>re.test(it.name));it.s=sb?sb[0]:""}delete it.catGuess;ch=true}
   if(s&&!s.shop&&P.shop){s.shop=P.shop;ch=true}
   if(it.fillPending&&P.name){it.fillPending=false;ch=true}
@@ -525,8 +555,10 @@ async function refreshItem(it,quiet){
         try{const u2=new URL(s.url);const h2=u2.hostname.replace(/^(international|global|intl|en|us|www-en)\./i,"");if(h2!==u2.hostname){u2.hostname=h2;const Q=await readProduct(u2.href);if(Q&&Q.price!=null&&(!Q.currency||/KRW/i.test(Q.currency))){P.price=Q.price;P.currency="KRW";if(Q.stock)P.stock=Q.stock;s.url=u2.href}}}catch(e){}
         if(P.currency&&!/KRW/i.test(P.currency)&&P.price!=null){try{const fx=await fxRates();const code=String(P.currency).toUpperCase();if(fx.r[code]){P.price=window.archiveFx.conv(+P.price,code,"KRW",fx.r);P.currency="KRW";s.note="해외 공식몰 가격을 원화로 바꿨어요"}}catch(e){}}}
       if(isOfficialSeller(it,s)){const fp=fmtPrice(P.price,P.currency);if(fp&&it.kind==="wish"&&it.price!==fp){it.price=fp;it.upd=Date.now()}
-        if(P.chart&&P.chart.rows&&P.chart.rows.length&&(!it.chart||it.chartGen||it.chartSrc!=="official")){it.chart=P.chart;it.chartGen=false;it.chartSrc="official";it.upd=Date.now()}}const before={...(s.stock||{})},bp=s.price;
-      const wasClosed=s.closed;if(P.mto){s.mto=true;s.closed=!!P.closed}if(s.mto&&!quiet&&wasClosed!==undefined&&wasClosed!==s.closed)toast(`${s.shop}: ${s.closed?"주문이 마감됐어요":"주문이 다시 열렸어요"}`);s.price=fmtPrice(P.price,P.currency)||s.price;if(P.stockBy){s.stockBy=P.stockBy;if(P.colors&&!it.optColors)it.optColors=P.colors}if(P.stock||P.stockBy){s.stock=stockFor(P,it.optColor)||P.stock;const d=dropNameKeys(s.stock);if(d)s.stock=d}else if(P.whole){delete s.stock;delete s.stockBy}if(P.whole)s.whole=P.whole;s.checked=stamp();s.ckAt=Date.now();s.warn=P.whole==="out"?"품절로 표시돼요":"";res.push({s,before,bp,ok:true})}
+        if(P.chart&&P.chart.rows&&P.chart.rows.length&&(!it.chart||it.chartGen||it.chartSrc!=="official")){it.chart=normChart(P.chart,it.c);it.chartGen=false;it.chartSrc="official";it.upd=Date.now()}}const before={...(s.stock||{})},bp=s.price;
+      const wasClosed=s.closed;if(P.mto){s.mto=true;s.closed=!!P.closed}
+      /* 예전에 자동으로 붙은 '주문 제작' 표시: 재고를 제대로 읽었고 페이지에 주문 제작 표시가 없으면 떼요 (직접 바꾼 건 그대로) */
+      else if(s.mto&&!s.mtoManual&&(P.stock||P.stockBy||P.whole)){s.mto=false;delete s.closed;it.upd=Date.now()}if(s.mto&&!quiet&&wasClosed!==undefined&&wasClosed!==s.closed)toast(`${s.shop}: ${s.closed?"주문이 마감됐어요":"주문이 다시 열렸어요"}`);s.price=fmtPrice(P.price,P.currency)||s.price;if(P.stockBy){s.stockBy=P.stockBy;if(P.colors&&!it.optColors)it.optColors=P.colors}if(P.stock||P.stockBy){s.stock=stockFor(P,it.optColor)||P.stock;const d=dropNameKeys(s.stock);if(d)s.stock=d}else if(P.whole){delete s.stock;delete s.stockBy}if(P.whole)s.whole=P.whole;s.checked=stamp();s.ckAt=Date.now();s.warn=P.whole==="out"?"품절로 표시돼요":"";res.push({s,before,bp,ok:true})}
     catch(e){res.push({s,ok:false})}}
   if(!quiet){const ok=res.filter(r=>r.ok).length;toast(ok?`${ok}곳 확인했어요 · ${stamp()}`:"판매처 페이지를 읽지 못했어요")}
   return res}
@@ -1599,7 +1631,7 @@ async function fromShot(dataUrl){
     if(dtOpen||recOpen){let res=null;try{res=await chartFromShot(dataUrl)}catch(e){}
       if(res&&res.chart){
         if(recOpen){recChart=res.chart;recChartImg=dataUrl;renderChart();const ex=$("sztEx");if(ex)ex.hidden=true;toast(`캡처에서 사이즈표를 읽었어요 · ${res.chart.cols.join(" · ")}`);return}
-        const it=ITEMS.find(x=>x.id===dtId);if(it){it.chart=res.chart;it.chartImg=dataUrl;it.chartGen=false;it.upd=Date.now();dtSave(it,`캡처에서 사이즈표를 읽었어요 · ${res.chart.cols.join(" · ")}`);return}}
+        const it=ITEMS.find(x=>x.id===dtId);if(it){it.chart=normChart(res.chart,it.c);it.chartImg=dataUrl;it.chartGen=false;it.upd=Date.now();dtSave(it,`캡처에서 사이즈표를 읽었어요 · ${res.chart.cols.join(" · ")}`);return}}
       if(res&&res.r&&!res.chart&&LB_SHOT.test(res.r.text||"")&&dtOpen){toast("사이즈표 모양을 못 읽었어요 · 표 부분만 보이게 다시 캡처해 주세요");return}}}
   if(!rec.classList.contains("on")){openRec();setKind("wish")}
   const st=$("fetchStatus");
@@ -1679,6 +1711,23 @@ async function slicesOf(url){const b=await getImageBlob(url);const bm=await crea
     c.getContext("2d").drawImage(bm,0,y/k,W,h/k,0,0,sw,h);out.push(c.toDataURL("image/jpeg",0.88))}
   return out}
 window.archiveSlicePick=(H,W)=>{const k=Math.min(1,1200/W),total=Math.round(H*k),ys=[];for(let y=0;y<total;y+=1400)ys.push(y);return ys.length<=12?ys:[...ys.slice(0,4),...ys.slice(-8)]};
+/* 이미지 사이즈표를 '한 줄씩' 읽기: 제목 줄(Length · Chest …) 순서대로, 사이즈로 시작하는 줄의 숫자를 짝지어요
+   (글자 위치로 칸을 맞추는 방법이 장식 글씨 · 좁은 칸에서 밀릴 때 대신 써요) */
+const OCR_LB=/(sleeve\s*length|body\s*length|total\s*length|back\s*length|length|shoulder|chest|bust|waist|hips?|thigh|rise|hem|inseam|sleeve|총\s*장|총\s*길이|기장|어깨|가슴|소매|화장|허리|엉덩이|허벅지|밑\s*위|밑\s*단|인심|着丈|肩幅|身幅|袖丈|裄丈|ウエスト|ヒップ|股上|股下|わたり|裾幅)/ig;
+function chartFromOcrLines(lines){let labels=null;const by={},cols=[];
+  for(const ln0 of lines){const ln=String(ln0||"").replace(/\s+/g," ").trim();if(!ln)continue;
+    const hits=[...ln.matchAll(OCR_LB)];
+    if(hits.length>=2&&!/\d{2,3}(?:\.\d)?\s*(cm)?\s+\d/.test(ln.replace(OCR_LB,""))){const ls=[];for(const h of hits){let k=normLabel(h[0]);if(k==="화장"&&ls.length&&ls[ls.length-1]==="소매"&&/sleeve/i.test(ln.slice(Math.max(0,h.index-25),h.index))){ls[ls.length-1]="화장";continue}ls.push(k)}labels=ls.filter((l,i)=>ls.indexOf(l)===i);continue}
+    if(!labels)continue;
+    const m=ln.match(/^[-•·*]?\s*((?:XX?-?)?(?:SMALL|LARGE)|MEDIUM|\d{2,3}\s*[(（][^)）]{1,3}[)）]?|XX?S|XX?L|XXXL|[2-4]XL|[SML]|FREE|F|\d{1,3})\b\s*(.*)$/i);if(!m)continue;
+    let sz=fixSizeTok(m[1].replace(/\s+/g,"")).toUpperCase();if(!/\)$/.test(sz)&&/\(/.test(sz))sz+=")";sz=fixSizeTok(sz);
+    const nums=(m[2].match(/\d{1,3}(?:[.,]\d{1,2})?/g)||[]).map(x=>x.replace(",","."));if(nums.length<2||by[sz])continue;
+    by[sz]=nums.slice(0,labels.length);cols.push(sz)}
+  if(!labels||cols.length<2)return null;return {cols,rows:labels.map((l,i)=>[l,...cols.map(c=>by[c][i]||"")])}}
+window.archiveOcrLines=chartFromOcrLines;
+/* 표가 얼마나 깨끗한지: 숫자로 채워진 칸의 비율 */
+function chartClean(c){if(!c)return 0;let t=0,g=0;for(const r of c.rows)for(const v of r.slice(1)){t++;if(/^\d{1,3}(\.\d{1,2})?$/.test(String(v).trim()))g++}return t?g/t:0}
+function bestChart(a,b){if(!a)return b;if(!b)return a;const sa=chartClean(a)*Math.min(a.cols.length,8),sb=chartClean(b)*Math.min(b.cols.length,8);return sb>sa?b:a}
 /* 조각 이미지를 2배로 키워요 (작은 글씨 · 장식 글씨 사이즈표 다시 읽기용) */
 function upscale2(dataUrl){return new Promise(ok=>{const im=new Image();im.onload=()=>{const c=document.createElement("canvas");c.width=im.naturalWidth*2;c.height=im.naturalHeight*2;const x=c.getContext("2d");x.imageSmoothingQuality="high";x.drawImage(im,0,0,c.width,c.height);ok(c.toDataURL("image/jpeg",0.92))};im.onerror=()=>ok(null);im.src=dataUrl})}
 async function chartFromDetail(urls,want){let n=0;want=want||0;
@@ -1686,9 +1735,10 @@ async function chartFromDetail(urls,want){let n=0;want=want||0;
   const tail=urls.slice(-7).reverse(),head=urls.slice(0,Math.max(0,urls.length-7));const order=[...new Set([...tail,...head])].slice(0,14);
   for(const u of order){let sl=[];try{sl=await slicesOf(u)}catch(e){continue}
     for(const d of (u===order[0]||tail.includes(u)?sl.slice().reverse():sl)){if(++n>40)return null;let r;try{r=await OCR.read({data:d})}catch(e){continue}
-      if(!SZ_WORD.test(r.text||""))continue;let c=chartFromRows(wordsToRows(r.words));
+      if(!SZ_WORD.test(r.text||""))continue;let c;{const rows=wordsToRows(r.words);c=bestChart(chartFromRows(rows),chartFromOcrLines(rows.map(x=>x.join(" "))))}
       /* 표가 덜 읽혔으면(판매처 사이즈 수보다 적거나 2개 이하) 2배로 키워서 한 번 더 · 더 많이 읽힌 쪽을 써요 */
-      if(!c||c.cols.length<Math.max(3,Math.min(want,8))){try{const big=await upscale2(d);if(big){const r2=await OCR.read({data:big});const c2=chartFromRows(wordsToRows(r2.words));if(c2&&c2.rows.length&&(!c||c2.cols.length>c.cols.length))c=c2}}catch(e){}}
+      if(!c||c.cols.length<Math.max(3,Math.min(want,8))||chartClean(c)<0.9){try{const big=await upscale2(d);if(big){const r2=await OCR.read({data:big});const rows2=wordsToRows(r2.words);const c2=bestChart(chartFromRows(rows2),chartFromOcrLines(rows2.map(x=>x.join(" "))));if(c2&&c2.rows.length)c=bestChart(c,c2)}}catch(e){}}
+      if(c)c=normChart(c);
       if(c&&c.rows.length&&c.cols.length){devLog({k:"ok",host:"상세 이미지 사이즈표",msg:`${c.cols.join("/")} · ${c.rows.map(x=>x[0]).join("/")}`});return {chart:c,img:d}}}}
   return null}
 window.archiveChart={shoeChart,chartFromDetail,sizePairsFrom,sizeKey,findChart};
@@ -1743,7 +1793,7 @@ function sizelessCat(it){const c=String(it.c||"");return /^(bag|bags|acc|accesso
 function chartDue(it){return !it.chartTried&&!hasChart(it)}
 async function fillChart(it,say,why,pre){const r=await chartForItem(it,say,why,pre);
   const tried=it.__readOk||!it.__readFail;delete it.__readOk;delete it.__readFail;if(tried&&!it.chartTried){it.chartTried=true;it.upd=Date.now()}
-  if(!r)return false;it.chart=r.chart;it.chartSrc=r.official?"official":"";if(r.img&&!it.chartImg)it.chartImg=r.img;it.chartGen=!!r.gen;it.upd=Date.now();return r.how}
+  if(!r)return false;it.chart=r.gen?r.chart:normChart(r.chart,it.c);it.chartSrc=r.official?"official":"";if(r.img&&!it.chartImg)it.chartImg=r.img;it.chartGen=!!r.gen;it.upd=Date.now();return r.how}
 if(typeof chartHTML==="function"){const _ch=chartHTML;chartHTML=function(it){let h=_ch(it);const need=!hasChart(it)||it.chartGen||isGenChart(it.chart);
   if(!need)return h.replace(/<\/div>$/,`<button type="button" class="altshop" id="dtChart" style="margin-top:8px">📏 사이즈표 다시 가져오기</button><p class="note" id="dtChartSt" hidden></p></div>`);const btn=`<button type="button" class="altgo" id="dtChart" style="margin-top:8px">📏 사이즈표 ${hasChart(it)?"실측으로 다시 ":""}가져오기</button><p class="note" id="dtChartSt" hidden></p>`;
   if(!h)return `<div class="dsec"><h3>사이즈표</h3>${btn}</div>`;return h.replace(/<\/div>$/,btn+"</div>")};window.chartHTML=chartHTML}
@@ -2283,6 +2333,9 @@ async function photoBackfill(){if(!NATIVE||photoFillBusy||fillBusy)return;let do
   finally{photoFillBusy=false}
   if(n){await persistAll();if(typeof renderPins==="function")renderPins();toast(`사진이 1장뿐이던 옷 ${n}개에 사진을 더 넣었어요`);if(G.on)try{await syncNow(false)}catch(e){}}}
 if(NATIVE){setTimeout(()=>photoBackfill().catch(()=>{}),30000);setInterval(()=>photoBackfill().catch(()=>{}),150000)}
+/* 한 번만: 저장된 사이즈표를 모두 같은 모양으로 (숫자는 그대로 · 이름 · 순서 · 단위만 정리) */
+setTimeout(()=>{try{if(localStorage.getItem("archive-chartnorm1"))return;let n=0;for(const it of ITEMS){if(!it.chart||it.chartGen)continue;const c=normChart(it.chart,it.c);if(JSON.stringify(c)!==JSON.stringify(it.chart)){it.chart=c;it.upd=Date.now();n++}}
+  localStorage.setItem("archive-chartnorm1","1");if(n){persistAll();if(typeof renderPins==="function")renderPins()}}catch(e){}},5000);
 const REREAD_K="archive-reread-"+String(window.ARCHIVE_VERSION||"0");let rereadBusy=false;
 function rereadDone(){try{return new Set(JSON.parse(localStorage.getItem(REREAD_K)||"[]"))}catch(e){return new Set()}}
 async function rereadAfterUpdate(){if(!NATIVE||rereadBusy||fillBusy||autoBusy)return;const done=rereadDone();
@@ -2382,7 +2435,7 @@ document.addEventListener("click",e=>{if(e.target.closest("#sztImgDel")){e.preve
   const b=e.target.closest("[data-delchartimg]");if(!b)return;const it=ITEMS.find(x=>x.id===dtId);if(!it)return;it.chartImg="";it.upd=Date.now();dtSave(it,"사이즈표 사진을 뺐어요")});
 /* 판매처 '주문 제작으로 표시' · '해제' */
 document.addEventListener("click",e=>{const b=e.target.closest("[data-mto]");if(!b)return;const it=ITEMS.find(x=>x.id===dtId);if(!it)return;const s=(it.sellers||[]).find(x=>x.url===b.dataset.mto);if(!s)return;
-  s.mto=!s.mto;if(!s.mto)s.closed=false;it.upd=Date.now();if(typeof pushWatch==="function")pushWatch();dtSave(it,s.mto?"주문 제작으로 표시했어요":"주문 제작 표시를 풀었어요")});
+  s.mto=!s.mto;s.mtoManual=true;if(!s.mto)s.closed=false;it.upd=Date.now();if(typeof pushWatch==="function")pushWatch();dtSave(it,s.mto?"주문 제작으로 표시했어요":"주문 제작 표시를 풀었어요")});
 /* ---------- 28) 색상 옵션 고르기 (색마다 재고가 달라요) ---------- */
 let recOptColor="",recOptColors=[];
 const CNAME_HEX=[[/black|블랙|검정/i,"#1c1c1c"],[/navy|네이비|남색/i,"#1f2a44"],[/white|화이트|흰/i,"#f4f2ec"],[/ivory|아이보리|ecru|에크루|오프 ?화이트|off ?white/i,"#ece4d2"],[/cream|크림/i,"#efe6cf"],[/beige|베이지/i,"#d6c4a3"],[/sand|샌드/i,"#cdb994"],[/brown|브라운|갈색/i,"#6b4a32"],[/camel|카멜/i,"#b5895a"],[/tan|탄/i,"#b08a62"],[/khaki|카키/i,"#7a7451"],[/olive|올리브/i,"#5e6240"],[/green|그린|초록/i,"#3f5e45"],[/indigo|인디고/i,"#2d3a5c"],[/blue|블루|파랑/i,"#3a5a8c"],[/sky|스카이/i,"#8db3d6"],[/grey|gray|그레이|회색|charcoal|차콜/i,"#6f6f6f"],[/red|레드|빨강/i,"#a33a32"],[/burgundy|버건디|wine|와인/i,"#6a2330"],[/pink|핑크/i,"#d9a3ad"],[/yellow|옐로|노랑|mustard|머스타드/i,"#c9a23a"],[/orange|오렌지/i,"#c8622d"],[/purple|퍼플|보라/i,"#6a4c7a"]];
