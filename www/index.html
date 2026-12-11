@@ -1752,6 +1752,7 @@ function shortLbl(t){t=String(t||"").replace(/\s*\([^)]*\)\s*/g," ").trim();cons
 function chartHTML(it){
   if(!it.chart&&!it.chartImg)return"";
   let tbl="";
+  if(it.chart&&!it.chartGen&&window.archiveNormChart){const c=window.archiveNormChart(it.chart,it.c);if(c&&c!==it.chart)it={...it,chart:c}}
   if(it.chart){const cols=it.chart.cols,pre=it.chart.unit==="US"?"US ":"";
     const bi=it.kind==="arc"&&it.size?cols.findIndex(c=>szNorm(c)===szNorm(it.size)):-1;
     const my=myCols(it),mis=my.names.map(n=>cols.indexOf(n));
@@ -2151,7 +2152,7 @@ document.addEventListener("keydown",e=>{if(e.key!=="Escape")return;
 <script>
 /* ===== 1) 내 옷 실측과 비교 · 2) 재입고·가격 알림 · 3) 관리·수선 기록 ===== */
 const CATNAME=c=>(CATS.find(x=>x.id===c)||{}).name||c;
-const lblN=s=>String(s||"").replace(/\(.*?\)|\s/g,"").replace(/^기장$/,"총장");
+const lblN=s=>String(window.archiveNormLabel?window.archiveNormLabel(s):s||"").replace(/\(.*?\)|\s/g,"").replace(/^기장$/,"총장");
 const numOf=v=>{const n=parseFloat(String(v||"").replace(/,/g,""));return isNaN(n)?null:n};
 function refFor(c){const r=refs[c];if(!r)return null;
   if(r.kind==="custom"){const vals={};Object.entries(r.vals||{}).forEach(([k,v])=>{const n=numOf(v);if(n!=null)vals[lblN(k)]=n});return Object.keys(vals).length?{name:r.name||"직접 잰 옷",size:"",vals,id:null}:null}
