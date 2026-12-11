@@ -432,6 +432,25 @@ def run():
           const d=H.httpBounce('https://x.example/1',{status:302,headers:{Location:'http://other.example/1'}});const e=H.toHttps('http://y.example/1');return [a,b,c,d,e]}""")
         check("https를 안 받는 쇼핑몰: 돌려보내면 기억하고 http로 · 다른 곳으로 보내면 안 따라감", ho,
               ["https://m.shop.example/goods/1", "http://m.shop.example/goods/1", "http://m.shop.example/goods/2", "", "https://y.example/1"])
+        cf = pg.evaluate("""()=>{localStorage.removeItem('archive-httponly');const H=window.archiveHttpOnly;
+          const a=H.certFallback('https://shop2.example/g/1',new Error('Hostname shop2.example not verified: certificate: sha1/xx DN: CN=host.example'));
+          const b=H.toHttps('http://shop2.example/g/2');const c=H.certFallback('https://shop3.example/1',new Error('timeout'));return [a,b,c]}""")
+        check("인증서 주소가 다른 쇼핑몰: http로 기억 · 다른 오류는 그대로", cf, ["http://shop2.example/g/1", "http://shop2.example/g/2", ""])
+        ft = pg.evaluate("""()=>{localStorage.removeItem('archive-filltry');const F=window.archiveFillTry;const it={id:'ft1',fillPending:true};const r=[];
+          for(let k=0;k<3;k++){r.push(F.fillDue(it));const g=F.fillFailed(it,new Error('x'));r.push(g);const o=JSON.parse(localStorage.getItem('archive-filltry')||'{}');if(o.ft1){o.ft1.next=0;localStorage.setItem('archive-filltry',JSON.stringify(o))}}
+          r.push(it.fillPending,!!it.fillFail,window.archiveProblems({...it,sellers:[]}).some(x=>x.includes('못 채웠')));F.fillOk(it);r.push(!!it.fillFail);return r}""")
+        check("PC 담은 옷 채우기: 3번 실패하면 멈추고 주황 점 · 다시 되면 지움", ft, [True, False, True, False, True, True, False, True, True, False])
+        sh2 = pg.evaluate("""async()=>{const it={id:'sc1',c:'outer',name:'울 더플 코트',size:'270',sellers:[{url:'https://www.musinsa.com/products/1'}]};const r=await window.archiveChartForItem(it,[]);
+          const s={id:'sc2',c:'shoes',name:'더비 슈즈',size:'270',sellers:[{url:'https://www.musinsa.com/products/2'}]};const r2=await window.archiveChartForItem(s,[]);return [r,!!(r2&&r2.gen)]}""")
+        check("옷(아우터)에는 신발 환산표 안 넣음 · 신발은 그대로", sh2, [None, True])
+        vw = pg.evaluate("""async()=>{const o=document.getElementById('ob');if(o)o.hidden=true;ITEMS.push({id:'vw1',kind:'wish',name:'위시 셔츠',c:(CATS[0]||{}).id,t:Date.now(),upd:Date.now()},{id:'vw2',kind:'arc',name:'산 셔츠',c:(CATS[0]||{}).id,t:Date.now(),upd:Date.now()});
+          renderPins();document.querySelector('.drawer .mi[data-kind="arc"][data-c="all"]').click();buildTree();renderPins();await new Promise(r=>setTimeout(r,50));
+          const vis=id=>{const p=document.querySelector('.pin[data-id="'+id+'"]');return !!p&&!p.hidden};return [vis('vw2'),vis('vw1'),!!document.querySelector('.drawer .mi.on[data-kind="arc"]')]}""")
+        check("메뉴를 새로 그려도 아카이브만 · 위시가 섞이지 않음", vw, [True, False, True])
+        zm = pg.evaluate("""()=>{window.archiveZoom.open(['data:image/gif;base64,R0lGODlhAQABAAAAACw=','data:image/gif;base64,R0lGODlhAQABAAAAACw='],1);const b=document.getElementById('zoomBox');
+          const r=[b.classList.contains('on'),b.querySelector('.zcount').textContent];document.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}));r.push(b.querySelector('.zcount').textContent);
+          document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));r.push(b.classList.contains('on'));return r}""")
+        check("사진 크게 보기: 열기 · 넘기기 · Esc로 닫기", zm, [True, "2 / 2", "1 / 2", False])
         il = pg.evaluate("""()=>{localStorage.removeItem('archive-issuelog');localStorage.setItem('archive-report-at','0');const D=window.archiveIssues.devLog;
           D({k:'fail',host:'a.example',url:'https://a.example/p/1',msg:'사이즈표 못 가져옴 · 셔츠'});
           for(let i=0;i<200;i++)D({k:'ok',host:'b.example',url:'https://b.example/p/'+i,msg:'ok'});
