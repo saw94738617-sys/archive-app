@@ -136,6 +136,8 @@ jobs:
           grep -q POST_NOTIFICATIONS "$M" || sed -i 's#</manifest>#    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n</manifest>#' "$M"
           grep -q USE_BIOMETRIC "$M" || sed -i 's#</manifest>#    <uses-permission android:name="android.permission.USE_BIOMETRIC" />\n</manifest>#' "$M"
           grep -q REQUEST_IGNORE_BATTERY_OPTIMIZATIONS "$M" || sed -i 's#</manifest>#    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />\n</manifest>#' "$M"
+          grep -q usesCleartextTraffic "$M" || sed -i '0,/<application/s##<application android:usesCleartextTraffic="true"#' "$M"
+          grep -n "usesCleartextTraffic" "$M"
           grep -n "uses-permission" "$M"
           grep -q "intent.action.SEND" "$M" || sed -i '0,/<\/intent-filter>/s##</intent-filter>\n            <intent-filter><action android:name="android.intent.action.SEND" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="text/plain" /></intent-filter>\n            <intent-filter><action android:name="android.intent.action.SEND" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="image/*" /></intent-filter>#' "$M"
           grep -n "intent.action" "$M"

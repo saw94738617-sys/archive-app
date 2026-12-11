@@ -427,6 +427,11 @@ def run():
         ct = pg.evaluate("""async()=>{const C=window.archiveChartForItem;const bag={id:'b1',c:'acc',s:'bag',name:'가방',sellers:[{url:'https://x.example/p'}]};const w=[];const r=await C(bag,w);
           return [r,w.join('|').includes('사이즈 없는 종류')]}""")
         check("가방 · 액세서리는 사이즈표를 찾지 않음", ct, [None, True])
+        ho = pg.evaluate("""()=>{localStorage.removeItem('archive-httponly');const H=window.archiveHttpOnly;const a=H.toHttps('http://m.shop.example/goods/1');
+          const b=H.httpBounce('https://m.shop.example/goods/1',{status:302,headers:{Location:'http://m.shop.example/goods/1'}});const c=H.toHttps('http://m.shop.example/goods/2');
+          const d=H.httpBounce('https://x.example/1',{status:302,headers:{Location:'http://other.example/1'}});const e=H.toHttps('http://y.example/1');return [a,b,c,d,e]}""")
+        check("https를 안 받는 쇼핑몰: 돌려보내면 기억하고 http로 · 다른 곳으로 보내면 안 따라감", ho,
+              ["https://m.shop.example/goods/1", "http://m.shop.example/goods/1", "http://m.shop.example/goods/2", "", "https://y.example/1"])
         il = pg.evaluate("""()=>{localStorage.removeItem('archive-issuelog');localStorage.setItem('archive-report-at','0');const D=window.archiveIssues.devLog;
           D({k:'fail',host:'a.example',url:'https://a.example/p/1',msg:'사이즈표 못 가져옴 · 셔츠'});
           for(let i=0;i<200;i++)D({k:'ok',host:'b.example',url:'https://b.example/p/'+i,msg:'ok'});

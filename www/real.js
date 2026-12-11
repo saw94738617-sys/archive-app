@@ -88,7 +88,15 @@ function pauseHost(h,ms){if(!h)return;const o=pauseStore();o[h.replace(/^www\./,
 function hostPaused(h){const t=pauseStore()[String(h||"").replace(/^www\./,"")]||0;return t>Date.now()?t-Date.now():0}
 window.archivePause={pauseHost,hostPaused};window.archiveGetText=(u)=>getText(u);
 /* 폰은 암호화 안 된 http:// 접속을 막아요 → 같은 주소를 https://로 읽어요 */
-const toHttps=u=>/^http:\/\//i.test(String(u||""))?"https://"+String(u).slice(7):u;
+/* 단, https를 아예 안 받는 쇼핑몰(https로 가면 http로 돌려보냄)은 기억해 두고 http로 읽어요 (읽기만 · 로그인 · 개인정보는 안 보냄) */
+function httpOnlySet(){try{return new Set(JSON.parse(localStorage.getItem("archive-httponly")||"[]"))}catch(e){return new Set()}}
+function markHttpOnly(h){if(!h)return;const s=httpOnlySet();if(s.has(h))return;s.add(h);try{localStorage.setItem("archive-httponly",JSON.stringify([...s].slice(-200)))}catch(e){}}
+const hostOf=u=>{try{return new URL(u).hostname}catch(e){return ""}};
+const toHttps=u=>{u=String(u||"");const h=hostOf(u);if(h&&httpOnlySet().has(h))return u.replace(/^https:\/\//i,"http://");return /^http:\/\//i.test(u)?"https://"+u.slice(7):u};
+/* https 주소가 같은 쇼핑몰의 http 주소로 돌려보내면 → 그 쇼핑몰은 http만 쓰는 곳 */
+function httpBounce(url,r){if(!/^https:/i.test(url)||!r||r.status<300||r.status>=400)return "";const loc=hdrOf(r,"location");if(!loc)return "";const to=absUrl(loc,url);
+  if(/^http:\/\//i.test(to)&&hostOf(to).replace(/^www\.|^m\./,"")===hostOf(url).replace(/^www\.|^m\./,"")){markHttpOnly(hostOf(url));markHttpOnly(hostOf(to));return to}return ""}
+window.archiveHttpOnly={httpOnlySet,markHttpOnly,toHttps,httpBounce:(u,r)=>httpBounce(u,r)};
 async function getText(url,ua){
   url=toHttps(url);
   if(window.__testPages&&url in window.__testPages){const v=window.__testPages[url];if(v===null)throw new Error("404");return v}
@@ -105,6 +113,7 @@ async function getText(url,ua){
   if(Http){const r=await Http.get({url,headers:{"User-Agent":ua||uaFor(url),"Accept":"text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8","Accept-Language":"ko-KR,ko;q=0.9,ja;q=0.7,en;q=0.6"},responseType:"text",connectTimeout:15000,readTimeout:20000});
     if(r.status===429||r.status===503&&hdrOf(r,"retry-after")){const ra=parseInt(hdrOf(r,"retry-after"),10);let h="";try{h=new URL(url).hostname}catch(e){}pauseHost(h,(ra>0&&ra<86400?ra:3600)*1000);const e=new Error("쇼핑몰이 잠깐 쉬어 달래요(HTTP "+r.status+") · 나중에 다시");e.paused=true;throw e}
     if(r.status>=400)throw new Error("HTTP "+r.status);
+    {const to=httpBounce(url,r);if(to)return await getText(to,ua)}
     /* 주소가 다른 곳으로 넘어갔으면 도착한 곳도 같은 규칙(큰 플랫폼 · robots.txt)으로 확인 · 안 되면 받은 내용은 버려요 */
     if(r.url&&r.url!==url){let f=null;try{f=new URL(r.url)}catch(e){}
       if(f&&(typeof noFetch==="function"&&noFetch(r.url)||/(^|\.)google\.[a-z.]+$/i.test(f.hostname)&&!/googleapis/.test(f.hostname))){const e=new Error("이 쇼핑몰은 앱이 읽지 않는 곳이에요");e.noFetch=true;throw e}
@@ -114,7 +123,7 @@ async function getText(url,ua){
 async function getImageBlob(url){
   url=toHttps(url);
   if(Http){const r=await Http.get({url,headers:{"User-Agent":UA,"Referer":url},responseType:"blob",connectTimeout:15000,readTimeout:25000});
-    if(r.status>=400)throw new Error("HTTP "+r.status);const b64=typeof r.data==="string"?r.data:"";const bin=atob(b64.replace(/^data:[^,]+,/,""));const a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);
+    if(r.status>=400)throw new Error("HTTP "+r.status);{const to=httpBounce(url,r);if(to)return await getImageBlob(to)}const b64=typeof r.data==="string"?r.data:"";const bin=atob(b64.replace(/^data:[^,]+,/,""));const a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);
     return new Blob([a],{type:(r.headers&&(r.headers["Content-Type"]||r.headers["content-type"]))||"image/jpeg"})}
   const r=await fetch(url);return await r.blob()}
 const blobToDataURL=b=>new Promise(ok=>{const fr=new FileReader();fr.onload=()=>ok(fr.result);fr.readAsDataURL(b)});
