@@ -1662,7 +1662,7 @@ function openDetail(id){
     ${typeof alertHTML==="function"?alertHTML(it):""}
     ${typeof careHTML==="function"?careHTML(it):""}
     ${it.memo?`<div class="dsec"><h3>메모</h3><div class="dmemo">${escH(it.memo)}</div></div>`:""}
-    <div class="dacts">${it.cut&&cutOn()?`<button class="repk" type="button" id="dtCutTog">${it.noCut?"✂ 배경 지운 사진으로 보기":"🖼 이 옷은 원래 사진으로 보기"}</button>`:""}${!window.ARCHIVE_WEB&&window.ARCHIVE_NATIVE&&(it.sellers||[]).some(x=>x.url&&!(window.archiveNoFetch&&window.archiveNoFetch(x.url))&&!/\(검색\)$/.test(x.shop||""))?'<button class="repk" type="button" id="dtRepick">🖼 판매처 사진 다시 고르기</button>':""}${wish?'<button class="buy" type="button" id="dtBuy">샀어요 · 아카이브로 옮기기</button>':""}<button class="del" type="button" id="dtDel">${wish?"위시에서 빼기":"기록 지우기"}</button><div id="dtConfirm"></div></div>`;
+    <div class="dacts">${(it.fillFail||it.offMiss||(window.archiveNameBlank&&window.archiveNameBlank(it.name))||(window.archiveProblems&&window.archiveProblems(it).some(x=>/못 채웠|못 찾았|공유 링크/.test(x))))?`<button class="repk" type="button" id="dtShotFill">📷 캡처로 채우기</button>`:""}${it.cut&&cutOn()?`<button class="repk" type="button" id="dtCutTog">${it.noCut?"✂ 배경 지운 사진으로 보기":"🖼 이 옷은 원래 사진으로 보기"}</button>`:""}${!window.ARCHIVE_WEB&&window.ARCHIVE_NATIVE&&(it.sellers||[]).some(x=>x.url&&!(window.archiveNoFetch&&window.archiveNoFetch(x.url))&&!/\(검색\)$/.test(x.shop||""))?'<button class="repk" type="button" id="dtRepick">🖼 판매처 사진 다시 고르기</button>':""}${wish?'<button class="buy" type="button" id="dtBuy">샀어요 · 아카이브로 옮기기</button>':""}<button class="del" type="button" id="dtDel">${wish?"위시에서 빼기":"기록 지우기"}</button><div id="dtConfirm"></div></div>`;
   dt.classList.add("on");dt.setAttribute("aria-hidden","false");$("dtBody").scrollTop=0;$("dtBody").querySelectorAll(".sztwrap").forEach(w=>{const m=w.querySelector("th.mine")||w.querySelector("th.myc");if(m)w.scrollLeft=Math.max(0,m.offsetLeft-w.clientWidth/2+m.offsetWidth/2)});
 }
 function closeDetail(){dt.classList.remove("on");dt.setAttribute("aria-hidden","true")}
@@ -1681,6 +1681,7 @@ $("dtBody").addEventListener("click",async e=>{
   if(e.target.closest("[data-no]")){$("dtConfirm").innerHTML="";return}
   if(e.target.closest("[data-yes]")){ITEMS.splice(ITEMS.indexOf(it),1);renderPins();updateCounts();closeDetail();toast("지웠어요");return}
   if(e.target.closest("#dtCutTog")){const it=ITEMS.find(x=>x.id===dtId);if(it){if(it.noCut)delete it.noCut;else it.noCut=true;it.upd=Date.now();if(typeof dtSave==="function")dtSave(it,it.noCut?"이 옷은 원래 사진으로 보여요":"배경 지운 사진으로 보여요");else{renderPins();openDetail(it.id)}}return}
+  if(e.target.closest("#dtShotFill")){$("dtEdit").click();setTimeout(()=>{const f=$("shotFile");if(f)f.click();toast("상품 화면 캡처를 고르면 이름 · 가격 · 사진을 채워요")},80);return}
   if(e.target.closest("#dtRepick")){$("dtEdit").click();setTimeout(()=>{const b=$("repickBtn");if(b)b.click()},60);return}
   if(e.target.closest("#dtBuy")){it.kind="arc";it.date=today();it.priority="";renderPins();updateCounts();openDetail(it.id);toast("아카이브로 옮겼어요 · 구매일과 실제 가격은 수정에서 바꿔주세요");return}
 });
