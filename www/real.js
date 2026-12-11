@@ -296,10 +296,13 @@ async function shopifyData(url,html){if(!/cdn\.shopify\.com|Shopify\.theme|shopi
 /* 옵션 이름이 사이즈가 아니라 상품 이름 · 모델명인 재고(가방 등) → 전체 재고 "in"/"out" · 사이즈 재고면 null
    (폰 배경 재고 확인도 같은 기준 · 얼리뮤 가방처럼 상품 이름이 사이즈 자리에 들어가지 않게) */
 /* 고도몰 쇼핑몰: 옵션 칸(optionSnoInput) 값이 '번호||가격||…||재고수^|^옵션이름' 모양 → 재고수 0 · 품절 글자 · 선택 막힘이면 품절 */
-function godoStock(doc){const sel=doc.querySelector('select[name="optionSnoInput"]');if(!sel)return null;const st={};
-  for(const o of sel.querySelectorAll("option")){const v=o.getAttribute("value")||"";if(!v||!v.includes("^|^"))continue;const [left,nm0]=v.split("^|^");const nm=clean(nm0||o.textContent).replace(/\s*\[?(품절|sold\s*out)\]?\s*/ig,"").trim();if(!nm)continue;
-    const f=left.split("||");const cnt=f.length>=4?f[f.length-1]:"";const soldTxt=/품절|sold\s*out/i.test(o.textContent+" "+nm0);
-    st[nm]=(o.disabled||soldTxt||(cnt!==""&&/^\d+$/.test(cnt)&&+cnt<=0))?"out":"in"}
+function godoStock(doc){const sel=doc.querySelector('select[name="optionSnoInput"]');
+  /* 모바일 페이지는 드롭다운 대신 목록 버튼: <li data-option-name data-params="번호||…||재고^|^이름"> */
+  const lis=[...doc.querySelectorAll('[data-params*="^|^"]')];if(!sel&&!lis.length)return null;const st={};
+  const items=sel?[...sel.querySelectorAll("option")].map(o=>({v:o.getAttribute("value")||"",t:o.textContent,dis:o.disabled})):lis.map(e=>({v:e.getAttribute("data-params")||"",t:e.getAttribute("data-option-name")||e.textContent,dis:/sold|disabled|품절/i.test(e.className||"")}));
+  for(const o of items){const v=o.v;if(!v||!v.includes("^|^"))continue;const [left,nm0]=v.split("^|^");const nm=clean(nm0||o.t).replace(/\s*\[?(품절|sold\s*out)\]?\s*/ig,"").trim();if(!nm)continue;
+    const f=left.split("||");const cnt=f.length>=4?f[f.length-1]:"";const soldTxt=/품절|sold\s*out/i.test(o.t+" "+nm0);
+    st[nm]=(o.dis||soldTxt||(cnt!==""&&/^\d+$/.test(cnt)&&+cnt<=0))?"out":"in"}
   return Object.keys(st).length?st:null}
 window.archiveGodoStock=godoStock;
 function sizelessWhole(stock){const ks=Object.keys(stock||{});if(!ks.length)return null;const sizeLike=k=>!(String(k).trim().length>12||/\s.*\s/.test(String(k).trim()))&&/^(XX?S|XX?L|XXXL|[2-4]XL|[SML]|FREE|F|ONE ?SIZE|O\/S|\d{1,3}(\.\d)?|US ?\d+(\.5)?|EU ?\d+|UK ?\d+(\.5)?|JP ?\d+)$/i.test(sizeKey(k));
@@ -1676,12 +1679,16 @@ async function slicesOf(url){const b=await getImageBlob(url);const bm=await crea
     c.getContext("2d").drawImage(bm,0,y/k,W,h/k,0,0,sw,h);out.push(c.toDataURL("image/jpeg",0.88))}
   return out}
 window.archiveSlicePick=(H,W)=>{const k=Math.min(1,1200/W),total=Math.round(H*k),ys=[];for(let y=0;y<total;y+=1400)ys.push(y);return ys.length<=12?ys:[...ys.slice(0,4),...ys.slice(-8)]};
-async function chartFromDetail(urls){let n=0;
+/* 조각 이미지를 2배로 키워요 (작은 글씨 · 장식 글씨 사이즈표 다시 읽기용) */
+function upscale2(dataUrl){return new Promise(ok=>{const im=new Image();im.onload=()=>{const c=document.createElement("canvas");c.width=im.naturalWidth*2;c.height=im.naturalHeight*2;const x=c.getContext("2d");x.imageSmoothingQuality="high";x.drawImage(im,0,0,c.width,c.height);ok(c.toDataURL("image/jpeg",0.92))};im.onerror=()=>ok(null);im.src=dataUrl})}
+async function chartFromDetail(urls,want){let n=0;want=want||0;
   /* 사이즈표는 상세 이미지 아래쪽에 있는 경우가 많아서: 뒤쪽 이미지부터 보고, 그다음 앞쪽 (최대 14장 · 조각 40개) */
   const tail=urls.slice(-7).reverse(),head=urls.slice(0,Math.max(0,urls.length-7));const order=[...new Set([...tail,...head])].slice(0,14);
   for(const u of order){let sl=[];try{sl=await slicesOf(u)}catch(e){continue}
     for(const d of (u===order[0]||tail.includes(u)?sl.slice().reverse():sl)){if(++n>40)return null;let r;try{r=await OCR.read({data:d})}catch(e){continue}
-      if(!SZ_WORD.test(r.text||""))continue;const c=chartFromRows(wordsToRows(r.words));
+      if(!SZ_WORD.test(r.text||""))continue;let c=chartFromRows(wordsToRows(r.words));
+      /* 표가 덜 읽혔으면(판매처 사이즈 수보다 적거나 2개 이하) 2배로 키워서 한 번 더 · 더 많이 읽힌 쪽을 써요 */
+      if(!c||c.cols.length<Math.max(3,Math.min(want,8))){try{const big=await upscale2(d);if(big){const r2=await OCR.read({data:big});const c2=chartFromRows(wordsToRows(r2.words));if(c2&&c2.rows.length&&(!c||c2.cols.length>c.cols.length))c=c2}}catch(e){}}
       if(c&&c.rows.length&&c.cols.length){devLog({k:"ok",host:"상세 이미지 사이즈표",msg:`${c.cols.join("/")} · ${c.rows.map(x=>x[0]).join("/")}`});return {chart:c,img:d}}}}
   return null}
 window.archiveChart={shoeChart,chartFromDetail,sizePairsFrom,sizeKey,findChart};
@@ -1708,7 +1715,7 @@ async function chartForItem(it,say,why,pre){say=say||(()=>{});why=why||[];pre=pr
     if(P.stock)Object.keys(P.stock).forEach(k=>stockKeys.add(k));
     if(P.sizePairs){pairs=pairs||P.sizePairs;Object.keys(P.sizePairs).forEach(k=>stockKeys.add(k))}
     if(P.chart)return {chart:P.chart,how:(isOfficialSeller(it,(it.sellers||[]).find(x=>x.url===u)||{})?"공식몰":"쇼핑몰")+" 사이즈표",official:isOfficialSeller(it,(it.sellers||[]).find(x=>x.url===u)||{})};
-    if(P.detail&&P.detail.length&&OCR){say("상세 이미지에서 사이즈표 찾는 중…");try{const r=await chartFromDetail(P.detail);if(r)return {chart:r.chart,img:r.img,how:"상세 이미지"}}catch(e){}}}
+    if(P.detail&&P.detail.length&&OCR){say("상세 이미지에서 사이즈표 찾는 중…");try{const r=await chartFromDetail(P.detail,Object.keys(P.stock||{}).length||stockKeys.size);if(r)return {chart:r.chart,img:r.img,how:"상세 이미지"}}catch(e){}}}
   /* 판매처에서 못 찾았고 공식몰이 판매처에 없으면: 등록된 공식몰에서 같은 상품 페이지도 봐요 */
   if(urls.length&&it.brand&&it.name&&!(it.sellers||[]).some(x=>isOfficialSeller(it,x))){const o=officialFromBR({ko:it.brand,en:it.brand});
     if(o&&okUrl2(o)){say("공식몰에서 같은 상품 찾는 중…");let best=null;const q=shortQuery(it.name,it.brand)||it.name;
@@ -1770,7 +1777,10 @@ function webOcr(){let lib=null;const load=()=>lib||(lib=new Promise((ok,no)=>{if
     toast("캡처 글자 읽는 중… (처음엔 10초쯤 걸려요)");const {data}=await T.recognize(o.data,"kor+eng");
     const words=(data.words||[]).filter(w=>w.text&&w.text.trim()).map(w=>({t:w.text.trim(),x:w.bbox.x0,y:w.bbox.y0,w:w.bbox.x1-w.bbox.x0,h:w.bbox.y1-w.bbox.y0}));
     return {text:data.text||"",words,w:img.naturalWidth,h:img.naturalHeight}}}}
-function wordsToRows(words){const W=(words||[]).map(w=>({t:clean(w.t).replace(/^[\[\](){}|]+|[\[\](){}|]+$/g,"").trim(),x:+w.x,y:+w.y,w:+w.w,h:+w.h})).filter(w=>w.t);if(!W.length)return [];
+/* 글자 읽기(OCR)가 사이즈 이름에서 자주 헷갈리는 글자 바로잡기: 46(5)→46(S) · 50(l)→50(L) · 52(Xl)→52(XL) */
+function fixSizeTok(t){return String(t).replace(/^(\d{2,3})\s*[(（]\s*([0-9A-Za-z]{1,3})\s*[)）]?$/,(m,n,z)=>{let u=z.replace(/5/g,"S").replace(/[l1I|]/g,"L").replace(/0/g,"O").toUpperCase();if(/^(XX?S|XX?L|XXXL|[SML]|F)$/.test(u))return n+"("+u+")";return m})}
+window.archiveFixSizeTok=fixSizeTok;
+function wordsToRows(words){const W=(words||[]).map(w=>({t:(()=>{const f=fixSizeTok(clean(w.t));return /^\d{2,3}\([A-Z]{1,4}\)$/.test(f)?f:f.replace(/^[\[\](){}|]+|[\[\](){}|]+$/g,"").trim()})(),x:+w.x,y:+w.y,w:+w.w,h:+w.h})).filter(w=>w.t);if(!W.length)return [];
   const hs=W.map(w=>w.h).sort((a,b)=>a-b),mh=hs[Math.floor(hs.length/2)]||10;
   W.forEach(w=>w.cy=w.y+w.h/2);W.sort((a,b)=>a.cy-b.cy);
   const rows=[];for(const w of W){const r=rows[rows.length-1];if(r&&Math.abs(w.cy-r.cy)<mh*0.6){r.ws.push(w);r.cy=(r.cy*(r.ws.length-1)+w.cy)/r.ws.length}else rows.push({cy:w.cy,ws:[w]})}

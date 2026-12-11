@@ -224,6 +224,9 @@ def run():
         c24 = pg.evaluate("""async()=>{window.__testPages=window.__testPages||{};window.__testPages['https://c24.example/product/detail.html?product_no=1']='<html><head><meta property="og:title" content="셔츠"><meta property="og:image" content="https://c24.example/web/product/big/a.jpg"></head><body><div class="xans-product-image"><img src="//c24.example/web/product/big/a.jpg"></div><div class="xans-element- xans-product xans-product-addimage"><ul><li><img src="//c24.example/web/product/extra/small/b.jpg"></li><li><img src="//c24.example/web/product/extra/small/c.jpg"></li></ul></div><div class="xans-product-detail"><p>소재 면 100%</p></div><div class="cs_info exchange">수제화 중 개별 주문제작상품의 경우에는 교환 및 반품이 불가능 합니다.</div></body></html>';
           const P=await window.archiveReadProduct('https://c24.example/product/detail.html?product_no=1');return [P.images.length,P.images.some(u=>u.includes('/extra/big/b.jpg')),!!P.mto]}""")
         check("카페24 추가 사진까지 · 교환/반품 안내의 '주문제작'은 무시", c24, [3, True, False])
+        fx = pg.evaluate("""()=>{const F=window.archiveFixSizeTok;const doc=new DOMParser().parseFromString('<ul><li data-option-name="46(S)" data-params="4518||0||||5^|^46(S)">46(S)</li><li data-option-name="48(M)" data-params="4519||0||||0^|^48(M)">48(M)</li></ul>','text/html');
+          return [F('46(5)'),F('50(l)'),F('52(Xl)'),F('48(M)'),F('30(1)'),F('2024(5)x'),window.archiveGodoStock(doc)]}""")
+        check("OCR 사이즈 글자 바로잡기 · 고도몰 모바일 옵션 재고", fx, ["46(S)", "50(L)", "52(XL)", "48(M)", "30(L)", "2024(5)x", {"46(S)": "in", "48(M)": "out"}])
         nz = {}
         for kind in ["white", "gray"]:
             nz[kind] = pg.evaluate("""async(kind)=>{const c=document.createElement('canvas');c.width=500;c.height=500;const x=c.getContext('2d');
