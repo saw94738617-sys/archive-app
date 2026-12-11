@@ -227,6 +227,17 @@ def run():
         fx = pg.evaluate("""()=>{const F=window.archiveFixSizeTok;const doc=new DOMParser().parseFromString('<ul><li data-option-name="46(S)" data-params="4518||0||||5^|^46(S)">46(S)</li><li data-option-name="48(M)" data-params="4519||0||||0^|^48(M)">48(M)</li></ul>','text/html');
           return [F('46(5)'),F('50(l)'),F('52(Xl)'),F('48(M)'),F('30(1)'),F('2024(5)x'),window.archiveGodoStock(doc)]}""")
         check("OCR 사이즈 글자 바로잡기 · 고도몰 모바일 옵션 재고", fx, ["46(S)", "50(L)", "52(XL)", "48(M)", "30(L)", "2024(5)x", {"46(S)": "in", "48(M)": "out"}])
+        pl = pg.evaluate("""async()=>{const L=window.archiveLegacyCharset;
+          const a=[L('text/html','<html><head><meta http-equiv="Content-Type" content="text/html; charset=EUC-KR">'),L('text/html; charset=utf-8','<meta charset="euc-kr">'),L('','<meta charset="Shift_JIS">'),L('text/html','<meta charset="utf-8">')];
+          const bytes=new Uint8Array([0xC4,0xDA,0xC6,0xAE]);const dec=new TextDecoder('euc-kr').decode(bytes);
+          window.__testPages=window.__testPages||{};
+          window.__testPages['https://iw.example/71/?idx=1']='<html><head><script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"플리스 팬츠","image":["https://cdn.iw.example/a.png","https://cdn.iw.example/b.png"],"brand":{"@type":"Brand","name":"TESTBRAND"},"offers":{"@type":"Offer","price":199000,"priceCurrency":"USD","availability":"http://schema.org/InStock"}}</script></head><body></body></html>';
+          const P=await window.archiveReadProduct('https://iw.example/71/?idx=1');
+          window.__testPages['https://ms.example/shop/shopdetail.html?branduid=1']='<html><head><script type="application/ld+json">{"@type":"Product","name":"무스탕","image":["https://ms.example/a.gif"],"offers":{"@type":"Offer","priceCurrency":"KRW","price":299000,"availability":"https://schema.org/InStock"}}</script></head><body><select name="optionlist[]"><option value="">옵션 선택</option><option value="0">블랙F</option><option value="1">블랙L</option></select><div class="related"><select name="optionlist0[]"><option value="0">S</option><option value="1">M [품절]</option><option value="2">L</option></select></div></body></html>';
+          const Q=await window.archiveReadProduct('https://ms.example/shop/shopdetail.html?branduid=1');
+          return [a,dec,P.currency,P.price,P.images.length,P.whole,Q.name,!!(Q.stock&&Q.stock['M']),Q.whole]}""")
+        check("쇼핑몰 프로그램 점검: EUC-KR · Shift_JIS 알아보기 · 원화에 USD 붙은 가격 · 관련 상품 옵션 무시", pl,
+              [["euc-kr", "", "shift_jis", ""], "코트", "KRW", 199000, 2, "in", "무스탕", False, "in"])
         nc = pg.evaluate("""()=>{const N=window.archiveNormChart;
           const a=N({cols:['M','S','L'],rows:[['Chest (cm)','56cm','54 cm','58'],['Length','72','70','74'],['Sleeve','x','61','63']]},'top');
           const b=N({cols:['30','32'],rows:[['総丈','100','101'],['ウエスト','79','84'],['股上','26','27'],['わたり幅','35.3','36.5']]},'bottom');
