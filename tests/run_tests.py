@@ -213,6 +213,17 @@ def run():
           const load=u=>new Promise(ok=>{const i=new Image();i.onload=()=>ok(i);i.src=u});const out=window.archiveCutout.cutoutFrom(await load(c.toDataURL()));if(!out)return 'fallback';
           const i=await load(out);const k=document.createElement('canvas');k.width=i.naturalWidth;k.height=i.naturalHeight;const kx=k.getContext('2d');kx.drawImage(i,0,0);const d=kx.getImageData(0,0,k.width,k.height).data;let op=0;for(let q=3;q<d.length;q+=4)if(d[q]>0)op++;return op>70000}""")
         check("옷만 보기: 흰 털 · 흰 원단(결 있음)은 배경으로 안 지움", fur, True)
+        cream = pg.evaluate("""async()=>{const c=document.createElement('canvas');c.width=400;c.height=500;const x=c.getContext('2d');const g=x.createLinearGradient(0,0,0,500);g.addColorStop(0,'rgb(246,246,246)');g.addColorStop(1,'rgb(212,212,212)');x.fillStyle=g;x.fillRect(0,0,400,500);
+          x.fillStyle='rgb(150,95,55)';x.fillRect(100,150,200,300);const cg=x.createLinearGradient(0,60,0,160);cg.addColorStop(0,'rgb(240,228,206)');cg.addColorStop(1,'rgb(214,198,170)');x.fillStyle=cg;x.fillRect(90,60,220,100);
+          const load=u=>new Promise(ok=>{const i=new Image();i.onload=()=>ok(i);i.src=u});const out=window.archiveCutout.cutoutFrom(await load(c.toDataURL()));if(!out)return 'fallback';
+          const i=await load(out);const k=document.createElement('canvas');k.width=i.naturalWidth;k.height=i.naturalHeight;const kx=k.getContext('2d');kx.drawImage(i,0,0);const d=kx.getImageData(0,0,k.width,k.height).data;let op=0;for(let q=3;q<d.length;q+=4)if(d[q]>0)op++;return op>=79000}""")
+        check("옷만 보기: 그라데이션 배경 위 크림색(따뜻한 밝은색) 부분은 배경으로 안 먹음", cream, True)
+        gd = pg.evaluate("""()=>{const doc=new DOMParser().parseFromString('<select name="optionSnoInput"><option value="">= 옵션 : 가격 =</option><option value="4518||0||||5^|^46(S)">46(S)</option><option value="4519||0||||0^|^48(M)">48(M)</option><option value="4520||0||||^|^50(L)">50(L) [품절]</option><option value="4521||0||||2^|^52(XL)">52(XL)</option></select>','text/html');
+          return [window.archiveGodoStock(doc),window.archiveSlicePick(23500,1000).length,window.archiveSlicePick(23500,1000).slice(-1)[0]>20000,window.archiveSlicePick(3000,1000).length]}""")
+        check("고도몰 옵션 칸 재고 · 아주 긴 이미지는 맨 아래 조각까지", gd, [{"46(S)": "in", "48(M)": "out", "50(L)": "out", "52(XL)": "in"}, 12, True, 3])
+        c24 = pg.evaluate("""async()=>{window.__testPages=window.__testPages||{};window.__testPages['https://c24.example/product/detail.html?product_no=1']='<html><head><meta property="og:title" content="셔츠"><meta property="og:image" content="https://c24.example/web/product/big/a.jpg"></head><body><div class="xans-product-image"><img src="//c24.example/web/product/big/a.jpg"></div><div class="xans-element- xans-product xans-product-addimage"><ul><li><img src="//c24.example/web/product/extra/small/b.jpg"></li><li><img src="//c24.example/web/product/extra/small/c.jpg"></li></ul></div><div class="xans-product-detail"><p>소재 면 100%</p></div><div class="cs_info exchange">수제화 중 개별 주문제작상품의 경우에는 교환 및 반품이 불가능 합니다.</div></body></html>';
+          const P=await window.archiveReadProduct('https://c24.example/product/detail.html?product_no=1');return [P.images.length,P.images.some(u=>u.includes('/extra/big/b.jpg')),!!P.mto]}""")
+        check("카페24 추가 사진까지 · 교환/반품 안내의 '주문제작'은 무시", c24, [3, True, False])
         nz = {}
         for kind in ["white", "gray"]:
             nz[kind] = pg.evaluate("""async(kind)=>{const c=document.createElement('canvas');c.width=500;c.height=500;const x=c.getContext('2d');
