@@ -110,9 +110,9 @@ def run():
         check("브랜드 목록: 캡처 글자에서 브랜드 찾기 · 공식몰 첫 화면 확인 후 기억 · 안 맞으면 안 씀", sd, ["NOMANUAL", None, "https://nomanual-official.com", True, "https://www.oursewinglab.com", "", None, None])
         print("사이즈표")
         check("테아트리노: 따로 있는 표 합치기", rd("https://t.test/teatrino", "P.chart"),
-              {"cols": ["5", "6"], "rows": [["가슴 단면", "59", "61"], ["총장", "71", "73"], [LONG, "87", "89"]]})
+              {"cols": ["5", "6"], "rows": [["총장", "71", "73"], ["가슴단면", "59", "61"], ["화장", "87", "89"]]})
         check("바버샵: 괄호 사이즈", rd("https://t.test/barber", "P.chart"),
-              {"cols": ["42", "44", "46"], "rows": [["어깨", "47", "48.5", "50"], ["가슴", "60", "63", "66"], ["총장", "68", "69", "70"]]})
+              {"cols": ["42", "44", "46"], "rows": [["총장", "68", "69", "70"], ["어깨", "47", "48.5", "50"], ["가슴", "60", "63", "66"]]})
         check("가로형 표", rd("https://t.test/horiz", "P.chart"), {"cols": ["S", "M"], "rows": [["가슴", "55", "57"]]})
 
         print("재고")
@@ -227,6 +227,17 @@ def run():
         fx = pg.evaluate("""()=>{const F=window.archiveFixSizeTok;const doc=new DOMParser().parseFromString('<ul><li data-option-name="46(S)" data-params="4518||0||||5^|^46(S)">46(S)</li><li data-option-name="48(M)" data-params="4519||0||||0^|^48(M)">48(M)</li></ul>','text/html');
           return [F('46(5)'),F('50(l)'),F('52(Xl)'),F('48(M)'),F('30(1)'),F('2024(5)x'),window.archiveGodoStock(doc)]}""")
         check("OCR 사이즈 글자 바로잡기 · 고도몰 모바일 옵션 재고", fx, ["46(S)", "50(L)", "52(XL)", "48(M)", "30(L)", "2024(5)x", {"46(S)": "in", "48(M)": "out"}])
+        nc = pg.evaluate("""()=>{const N=window.archiveNormChart;
+          const a=N({cols:['M','S','L'],rows:[['Chest (cm)','56cm','54 cm','58'],['Length','72','70','74'],['Sleeve','x','61','63']]},'top');
+          const b=N({cols:['30','32'],rows:[['総丈','100','101'],['ウエスト','79','84'],['股上','26','27'],['わたり幅','35.3','36.5']]},'bottom');
+          const c=N({cols:['S','M'],rows:[['Chest (inch)','20','21']]},'top');
+          const lines=window.archiveOcrLines(['Size Guide','- Coat - Length Sleeve Length (화장) Chest Waist','46(5) 75.5cm 79.4cm 106.7cm 101.6cm','48(M) 77.5cm 83.8am 111.7cm 106.7mi','50(l) 79.5cm 85.7cm 116.8cm 111.7cm','52(Xl) 81.5cm 87.6cm 122cm 116.8cm']);
+          return [a,b,c,N(lines,'outer')]}""")
+        check("사이즈표 통일: 한국어 항목 · 순서 · cm 숫자 · 작은 사이즈부터 · 인치→cm · 줄 읽기", nc, [
+          {"cols": ["S", "M", "L"], "rows": [["총장", "70", "72", "74"], ["가슴", "54", "56", "58"], ["소매", "61", "", "63"]]},
+          {"cols": ["30", "32"], "rows": [["허리", "79", "84"], ["허벅지", "35.3", "36.5"], ["밑위", "26", "27"], ["총장", "100", "101"]]},
+          {"cols": ["S", "M"], "rows": [["가슴", "50.8", "53.3"]]},
+          {"cols": ["46(S)", "48(M)", "50(L)", "52(XL)"], "rows": [["총장", "75.5", "77.5", "79.5", "81.5"], ["가슴", "106.7", "111.7", "116.8", "122"], ["화장", "79.4", "83.8", "85.7", "87.6"], ["허리", "101.6", "106.7", "111.7", "116.8"]]}])
         nz = {}
         for kind in ["white", "gray"]:
             nz[kind] = pg.evaluate("""async(kind)=>{const c=document.createElement('canvas');c.width=500;c.height=500;const x=c.getContext('2d');
@@ -281,7 +292,7 @@ def run():
         pg.goto(INDEX); pg.wait_for_timeout(1200)
         check("사이즈표 캡처로 열린 옷 채우기", pg.evaluate("""async()=>{ITEMS.push({id:'tt',kind:'wish',c:'outer',name:'A',sellers:[]});openDetail('tt');
             await window.archiveShot.from('data:image/jpeg;base64,AAAA');return ITEMS.find(x=>x.id==='tt').chart}"""),
-              {"cols": ["5", "6"], "rows": [["가슴 단면", "59", "61"], ["총장", "71", "73"]]})
+              {"cols": ["5", "6"], "rows": [["총장", "71", "73"], ["가슴단면", "59", "61"]]})
         prod = words([("킥스", 200, 142, 70, 40), ("모노리스", 148, 1085, 125, 40), ("[허율x모노리스]", 44, 1382, 300, 46), ("DRAPE", 358, 1382, 130, 46), ("(BLACK)", 500, 1382, 200, 46),
                       ("304,000원", 42, 1775, 160, 30), ("15%", 42, 1828, 92, 46), ("258,400원", 148, 1828, 230, 46), ("197,210원", 76, 1960, 205, 42), ("나의", 292, 1965, 50, 30), ("할인가", 345, 1965, 100, 30)])
         r = pg.evaluate("w=>{const o=window.archiveShot.read(w,968,2376);return [o.brand,o.title,o.price]}", prod)
