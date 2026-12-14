@@ -76,6 +76,180 @@
    "hid": "p6e_267mjpnjc8c",
    "fixedAt": "2026-12-11T18:00:00Z",
    "why": "대표 사진의 작은 사진을 없는 큰 사진 주소로 바꿔서 깨져 보였어요 · 이제 안 바꿔요"
+  },
+  {
+   "key": "user|luniforme.co.kr|http://luniforme.co.kr/goods/goods_view.php?goodsNo=1000001255|이 기록 이상해요: 재고,사이즈표 · - 이름: 루니포르메 22FW 'Half Coat' RTW / 브랜드: L'uniforme / 가격: ₩590,000 / 카테고리: outer / - 사이즈표: 46·48·50·",
+   "fixedAt": "2026-12-14T07:20:00Z",
+   "ver": "0.1.182",
+   "why": "옵션 재고를 PC 페이지에서도 읽기"
+  },
+  {
+   "key": "fail|luniforme.co.kr|http://luniforme.co.kr/goods/goods_view.php?goodsNo=1000001255|재고 사이즈 못 읽음",
+   "fixedAt": "2026-12-14T07:20:00Z",
+   "ver": "0.1.182",
+   "why": "옵션 재고를 PC 페이지에서도 읽기"
+  },
+  {
+   "key": "user|luniforme.co.kr|http://luniforme.co.kr/goods/goods_view.php?goodsNo=1000001255|이 기록 이상해요: 사이즈표 · 메모: 문제가 많아 사이즈표 제대로 등록도 안도ㅒㅅ고  · - 메모: 문제가 많아 사이즈표 제대로 등록도 안도ㅒㅅ고  / - 이름: 루니포르메 22FW 'Half Coat' RTW /",
+   "fixedAt": "2026-12-14T07:20:00Z",
+   "ver": "0.1.182",
+   "why": "사이즈표 읽기 개선(긴 이미지 아래쪽, 줄글 표, 표 모양 통일)"
+  },
+  {
+   "key": "user|luniforme.co.kr|http://luniforme.co.kr/goods/goods_view.php?goodsNo=1000001255|이 기록 이상해요: 사이즈표 · - 이름: 루니포르메 22FW 'Half Coat' RTW / 브랜드: L'uniforme / 가격: ₩590,000 / 카테고리: outer / - 사이즈표: 없음 / - 판매처: ",
+   "fixedAt": "2026-12-14T07:20:00Z",
+   "ver": "0.1.182",
+   "why": "옵션 재고를 PC 페이지에서도 읽기"
+  },
+  {
+   "key": "fail|luniforme.co.kr|http://luniforme.co.kr/goods/goods_view.php?goodsNo=1000001255|사이즈표 못 가져옴",
+   "fixedAt": "2026-12-14T07:20:00Z",
+   "ver": "0.1.182",
+   "why": "사이즈표 읽기 개선(긴 이미지 아래쪽, 줄글 표, 표 모양 통일)"
+  },
+  {
+   "key": "fail|luniforme.co.kr|http://luniforme.co.kr/goods/goods_view.php?goodsNo=1000001255|PC에서 담은 옷 채우기 실패: Hostname luniforme.co.kr not verified:\n    certificate: sha1/H43/N8Wt2D72a5QCVzo",
+   "fixedAt": "2026-12-14T07:20:00Z",
+   "ver": "0.1.182",
+   "why": "http·인증서가 다른 쇼핑몰도 읽기"
+  },
+  {
+   "key": "fail|luniforme.co.kr|http://luniforme.co.kr/goods/goods_view.php?goodsNo=1000001255|Hostname luniforme.co.kr not verified:\n    certificate: sha1/H43/N8Wt2D72a5QCVzoaC54CBMc=\n    DN: CN=godomall.com\n    su",
+   "fixedAt": "2026-12-14T07:20:00Z",
+   "ver": "0.1.182",
+   "why": "http·인증서가 다른 쇼핑몰도 읽기"
+  },
+  {
+   "key": "fail|luniforme.co.kr|http://m.luniforme.co.kr/goods/goods_view.php?goodsNo=1000001255|Hostname m.luniforme.co.kr not verified:\n    certificate: sha1/H43/N8Wt2D72a5QCVzoaC54CBMc=\n    DN: CN=godomall.com\n    ",
+   "fixedAt": "2026-12-14T07:20:00Z",
+   "ver": "0.1.182",
+   "why": "http·인증서가 다른 쇼핑몰도 읽기"
+  },
+  {
+   "key": "user|www.musinsa.com|https://www.musinsa.com/products/7494008?utm_term=01J12HWC2VTGE5WYC3ES7QPKRG&utm_source=curator&utm_campaign=curator&utm_medium=if&utm_content=curator_curation_goodslink&source=X280371TE&direct=true&af_reengagement_window=7d&is_retargeting=true&pid=curator&af_dp=musinsaad%3A%2F%2Fweb%3Flink%3Dhttps%253A%252F%252Fwww.musinsa.com%252Fcurator%252Fs%252Foat_taku%253Futm_source%253Dcurator%2526utm_medium%253Dif%2526utm_campaign%253Dcurator%2526utm_content%253Dcurator_shop%2526utm_term%253D01J12HWC2VTGE5WYC3ES7QPKRG%2526direct%253Dtrue|이 기록 이상해요: 사이즈표 · 메모: 신발 사이즈를 가져옴 · - 메모: 신발 사이즈를 가져옴 / - 이름: MELTON WOOL 헤리티지 더플 코트 CAMEL / 브랜드: 라이즈앤빌로우 / 가격: ₩490,740",
+   "fixedAt": "2026-12-14T07:20:00Z",
+   "ver": "0.1.182",
+   "why": "옷에는 신발 사이즈표를 넣지 않기"
+  },
+  {
+   "key": "fail|luniforme.co.kr|http://luniforme.co.kr/goods/goods_view.php?goodsNo=1000001255|PC에서 담은 옷 채우기 실패: Cleartext HTTP traffic to luniforme.co.kr not permitted",
+   "fixedAt": "2026-12-14T07:20:00Z",
+   "ver": "0.1.182",
+   "why": "http·인증서가 다른 쇼핑몰도 읽기"
+  },
+  {
+   "key": "fail|luniforme.co.kr|http://luniforme.co.kr/goods/goods_view.php?goodsNo=1000001255|Cleartext HTTP traffic to luniforme.co.kr not permitted",
+   "fixedAt": "2026-12-14T07:20:00Z",
+   "ver": "0.1.182",
+   "why": "http·인증서가 다른 쇼핑몰도 읽기"
+  },
+  {
+   "key": "fail|google.com|https://www.google.com/share.google?q=Ffw73gU3yV4K6gxpv|이 쇼핑몰은 앱이 읽지 않는 곳이에요",
+   "fixedAt": "2026-12-14T07:20:00Z",
+   "ver": "0.1.182",
+   "why": "공유 링크는 원래 링크로 바꾸고, 못 바꾸면 브라우저로 열기 안내"
+  },
+  {
+   "key": "fail|aulumu.com|https://aulumu.com/products/b01-urban-transit-gear-sling-bag?variant=46476134776866|사이즈표 못 가져옴",
+   "fixedAt": "2026-12-14T07:20:00Z",
+   "ver": "0.1.182",
+   "why": "가방·액세서리는 사이즈표를 찾지 않기"
+  },
+  {
+   "key": "fail|google.com|https://www.google.com/share.google?q=cTVgaljjnVnuCW6Pm|이 쇼핑몰은 앱이 읽지 않는 곳이에요",
+   "fixedAt": "2026-12-14T07:20:00Z",
+   "ver": "0.1.182",
+   "why": "공유 링크는 원래 링크로 바꾸고, 못 바꾸면 브라우저로 열기 안내"
+  },
+  {
+   "key": "fail|m.kingkroach.com|https://m.kingkroach.com/product/onyx-silver-bracelet/635/|사이즈표 못 가져옴",
+   "fixedAt": "2026-12-14T07:20:00Z",
+   "ver": "0.1.182",
+   "why": "가방·액세서리는 사이즈표를 찾지 않기"
+  },
+  {
+   "key": "fail|oldjoestore.jp|https://oldjoestore.jp/products/double-cloth-snugger-trouser-251oj-pt05?srsltid=AU7gw4UnHF6MSyYMQ1WPj9XdHSaJ2F2ifp3NHg9_aGy01WzY7r6H_uIa|사이즈표 못 가져옴: oldjoestore.jp 페이지를 못 읽었어요",
+   "fixedAt": "2026-12-14T07:20:00Z",
+   "ver": "0.1.182",
+   "why": "쇼핑몰이 잠깐 막으면 쉬었다가 다시 읽기"
+  },
+  {
+   "key": "fail|oldjoestore.jp|https://oldjoestore.jp/products/double-cloth-snugger-trouser-251oj-pt05?srsltid=AU7gw4UnHF6MSyYMQ1WPj9XdHSaJ2F2ifp3NHg9_aGy01WzY7r6H_uIa|HTTP 429",
+   "fixedAt": "2026-12-14T07:20:00Z",
+   "ver": "0.1.182",
+   "why": "쇼핑몰이 잠깐 막으면 쉬었다가 다시 읽기"
+  },
+  {
+   "key": "fail|share.google|https://share.google/cTVgaljjnVnuCW6Pm|재고 사이즈 못 읽음",
+   "fixedAt": "2026-12-14T07:20:00Z",
+   "ver": "0.1.182",
+   "why": "공유 링크는 원래 링크로 바꾸고, 못 바꾸면 브라우저로 열기 안내"
+  },
+  {
+   "key": "fail|share.google|https://share.google/Ffw73gU3yV4K6gxpv|재고 사이즈 못 읽음",
+   "fixedAt": "2026-12-14T07:20:00Z",
+   "ver": "0.1.182",
+   "why": "공유 링크는 원래 링크로 바꾸고, 못 바꾸면 브라우저로 열기 안내"
+  },
+  {
+   "key": "fail|oldjoestore.jp|https://oldjoestore.jp/products/double-cloth-snugger-trouser-251oj-pt05?srsltid=AU7gw4UnHF6MSyYMQ1WPj9XdHSaJ2F2ifp3NHg9_aGy01WzY7r6H_uIa|사이즈표 못 가져옴",
+   "fixedAt": "2026-12-14T07:20:00Z",
+   "ver": "0.1.182",
+   "why": "사이즈표 읽기 개선(긴 이미지 아래쪽, 줄글 표, 표 모양 통일)"
+  },
+  {
+   "key": "fail|churchillromper.com|https://churchillromper.com/product/detail.html?product_no=856&cate_no=52&display_group=1|사이즈표 못 가져옴",
+   "fixedAt": "2026-12-14T07:20:00Z",
+   "ver": "0.1.182",
+   "why": "사이즈표 읽기 개선(긴 이미지 아래쪽, 줄글 표, 표 모양 통일)"
+  },
+  {
+   "key": "fail|superficialofficial.com||공식몰 검색: 콰후 프리미엄 스웨이드:0 / 콰후 프리미엄 & 스웨이드 6컬러:0 / 콰후 프리미엄:0 / 콰후프리미엄스웨이드6컬러:0",
+   "fixedAt": "2026-12-14T07:20:00Z",
+   "ver": "0.1.182",
+   "why": "공식몰에 없는 상품 — 링크로 담으면 돼요"
+  },
+  {
+   "key": "warn|사진 진단||폰 · 기록 20 · 사진(전) 파일 19/번호 0/주소 0/없음 1 → (후) 19/0/0/1 · 드라이브 기록 속 사진 19 · 드라이브 사진 파일 182 · 번호 채움 0 · 받음 0 · 못 받음 0",
+   "fixedAt": "2026-12-14T07:20:00Z",
+   "ver": "0.1.182",
+   "why": "사진 동기화 점검 기록 — 문제 아님"
+  },
+  {
+   "key": "warn|사진 진단||폰 · 기록 20 · 사진(전) 파일 7/번호 12/주소 0/없음 1 → (후) 19/0/0/1 · 드라이브 기록 속 사진 19 · 드라이브 사진 파일 182 · 번호 채움 0 · 받음 8 · 못 받음 0",
+   "fixedAt": "2026-12-14T07:20:00Z",
+   "ver": "0.1.182",
+   "why": "사진 동기화 점검 기록 — 문제 아님"
+  },
+  {
+   "key": "warn|사진 진단||폰 · 기록 20 · 사진(전) 파일 13/번호 6/주소 0/없음 1 → (후) 19/0/0/1 · 드라이브 기록 속 사진 19 · 드라이브 사진 파일 182 · 번호 채움 0 · 받음 5 · 못 받음 0",
+   "fixedAt": "2026-12-14T07:20:00Z",
+   "ver": "0.1.182",
+   "why": "사진 동기화 점검 기록 — 문제 아님"
+  },
+  {
+   "key": "warn|사진 진단||PC 홈페이지 · 기록 20 · 사진(전) 파일 19/번호 0/주소 0/없음 1 → (후) 19/0/0/1 · 드라이브 기록 속 사진 19 · 드라이브 사진 파일 182 · 번호 채움 0 · 받음 0 · 못 받음 0",
+   "fixedAt": "2026-12-14T07:20:00Z",
+   "ver": "0.1.182",
+   "why": "사진 동기화 점검 기록 — 문제 아님"
+  },
+  {
+   "key": "warn|사진 진단||PC 홈페이지 · 기록 20 · 사진(전) 파일 19/번호 0/주소 0/없음 1 → (후) 19/0/0/1 · 드라이브 기록 속 사진 19 · 드라이브 사진 파일 171 · 번호 채움 0 · 받음 0 · 못 받음 0",
+   "fixedAt": "2026-12-14T07:20:00Z",
+   "ver": "0.1.182",
+   "why": "사진 동기화 점검 기록 — 문제 아님"
+  },
+  {
+   "key": "warn|사진 진단||폰 · 기록 19 · 사진(전) 파일 19/번호 0/주소 0/없음 0 → (후) 19/0/0/0 · 드라이브 기록 속 사진 19 · 드라이브 사진 파일 145 · 번호 채움 0 · 받음 0 · 못 받음 0",
+   "fixedAt": "2026-12-14T07:20:00Z",
+   "ver": "0.1.182",
+   "why": "사진 동기화 점검 기록 — 문제 아님"
+  },
+  {
+   "key": "warn|사진 진단||PC 홈페이지 · 기록 19 · 사진(전) 파일 19/번호 0/주소 0/없음 0 → (후) 19/0/0/0 · 드라이브 기록 속 사진 19 · 드라이브 사진 파일 145 · 번호 채움 0 · 받음 0 · 못 받음 0",
+   "fixedAt": "2026-12-14T07:20:00Z",
+   "ver": "0.1.182",
+   "why": "사진 동기화 점검 기록 — 문제 아님"
   }
  ],
  "_note": "공개 파일이라 쇼핑몰 · 상품 이름은 적지 않아요 (hid = 문제 키의 해시)"
