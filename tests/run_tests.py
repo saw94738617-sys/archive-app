@@ -234,6 +234,11 @@ def run():
           const sm=window.archiveLetterLegend(new DOMParser().parseFromString('<p>S M L 사이즈 / A 어깨</p>','text/html'));
           return [c.cols.join(','),ar.slice(1).join(','),c.rows.length>=4,sm]}""")
         check("글자 기호 표(A·B·C…) + 기호 안내 → 치수 이름으로 읽기 · 안내가 짧으면 안 바꿈", lg, ["L,XL", "51,52.5", True, None])
+        lg2 = pg.evaluate("""async()=>{const rows=[['A','51','52.5'],['B','118','122'],['C','128','132'],['D','62','63'],['E','45','46.2'],['F','32','33'],['G','96','97']];
+          window.__testPages['https://lg.example/product/p/3/']='<html><head><meta property="og:title" content="코트3"></head><body><div style="display:none"><table><tr><td><b>SIZE</b></td><td><b>L</b></td><td><b>XL</b></td></tr>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</table><p>A 어깨 / B 가슴 둘레 / C 밑단 / D 소매 길이 / E 소매 통 / F 소매 부리 / G 총장</p></div></body></html>';
+          const P=await window.archiveReadProduct('https://lg.example/product/p/3/');const c=P.chart||{cols:[],rows:[]};
+          return [c.cols.join(','),(c.rows.find(r=>/부리/.test(r[0]))||[]).slice(1).join(','),c.rows.some(r=>/^[A-G]$/.test(r[0]))]}""")
+        check("줄 이름이 기호인 표(F 포함) · 위 칸의 사이즈 L은 그대로", lg2, ["L,XL", "32,33", False])
         fx = pg.evaluate("""()=>{const F=window.archiveFixSizeTok;const doc=new DOMParser().parseFromString('<ul><li data-option-name="46(S)" data-params="4518||0||||5^|^46(S)">46(S)</li><li data-option-name="48(M)" data-params="4519||0||||0^|^48(M)">48(M)</li></ul>','text/html');
           return [F('46(5)'),F('50(l)'),F('52(Xl)'),F('48(M)'),F('30(1)'),F('2024(5)x'),window.archiveGodoStock(doc)]}""")
         check("OCR 사이즈 글자 바로잡기 · 고도몰 모바일 옵션 재고", fx, ["46(S)", "50(L)", "52(XL)", "48(M)", "30(L)", "2024(5)x", {"46(S)": "in", "48(M)": "out"}])
@@ -318,6 +323,27 @@ def run():
         check("사이즈표 캡처로 열린 옷 채우기", pg.evaluate("""async()=>{ITEMS.push({id:'tt',kind:'wish',c:'outer',name:'A',sellers:[]});openDetail('tt');
             await window.archiveShot.from('data:image/jpeg;base64,AAAA');return ITEMS.find(x=>x.id==='tt').chart}"""),
               {"cols": ["5", "6"], "rows": [["총장", "71", "73"], ["가슴단면", "59", "61"]]})
+        # 기호 표 캡처: 줄 이름이 A~G 기호 + 아래 기호 설명 → 치수 이름 · 캡처 사진은 저장 안 함
+        lw = [("SIZE", 60, 720, 60, 30), ("L", 350, 720, 20, 30), ("XL", 635, 720, 30, 30)]
+        for i, (k, a, b2) in enumerate([("A", "51", "52.5"), ("B", "118", "122"), ("C", "128", "132"), ("D", "62", "63"), ("E", "45", "46.2"), ("F", "32", "33"), ("G", "96", "97")]):
+            y = 790 + i * 66
+            lw += [(k, 60, y, 18, 30), (a, 350, y, 40, 30), (b2, 635, y, 50, 30)]
+        lw += [("A", 55, 1295, 18, 30), ("어깨", 80, 1295, 55, 30), ("/", 140, 1295, 8, 30), ("B", 155, 1295, 18, 30), ("가슴", 180, 1295, 50, 30), ("둘레", 235, 1295, 50, 30), ("/", 290, 1295, 8, 30),
+               ("C", 305, 1295, 18, 30), ("밑단", 330, 1295, 50, 30), ("/", 385, 1295, 8, 30), ("D", 400, 1295, 18, 30), ("소매", 425, 1295, 50, 30), ("길이", 480, 1295, 50, 30), ("/", 535, 1295, 8, 30),
+               ("E", 550, 1295, 18, 30), ("소매", 575, 1295, 50, 30), ("통", 630, 1295, 25, 30), ("/", 660, 1295, 8, 30), ("F", 675, 1295, 18, 30), ("소매", 700, 1295, 50, 30), ("부리", 755, 1295, 50, 30), ("/", 810, 1295, 8, 30),
+               ("G", 55, 1340, 18, 30), ("총장", 80, 1340, 55, 30)]
+        lgs = pg.evaluate("""async(W)=>{window.__W=W;ITEMS.push({id:'lgs',kind:'wish',c:'outer',name:'B',sellers:[]});openDetail('lgs');
+            const btn=!!document.querySelector('#dtChartShot input[type=file]');
+            await window.archiveShot.from('data:image/jpeg;base64,AAAA');const it=ITEMS.find(x=>x.id==='lgs');const c=it.chart||{cols:[],rows:[]};
+            const g=n=>(c.rows.find(r=>r[0]===n)||[]).slice(1).join(',');
+            return [btn,c.cols.join(','),g('어깨'),g('총장'),c.rows.some(r=>/^[A-G]$/.test(r[0])),c.rows.some(r=>/부리/.test(r[0])),!!it.chartImg]}""", words(lw))
+        check("기호 표 캡처 → 치수 이름(F 포함)으로 · 캡처 사진은 저장 안 함 · 사이즈표 칸에 캡처 버튼", lgs, [True, "L,XL", "51,52.5", "96,97", False, True, False])
+        lgc = pg.evaluate("""()=>{const L=window.archiveLegendChart,t='A 어깨 / B 가슴 / C 소매 / D 총장';
+            const tr=L({cols:['A','B','C','D'],rows:[['S','40','50','60','70'],['M','41','52','61','72']]},t);
+            const sm=L({cols:['A','B'],rows:[['S','1','2'],['M','3','4'],['L','5','6']]},'S 어깨 / M 가슴');
+            const fr=L({cols:['F'],rows:[['A','40'],['B','50'],['F','9']]},'A 어깨 / B 가슴 / C 소매 / D 총장 / E 밑단 / F 소매 부리');
+            return [tr.cols.join(','),tr.rows.map(r=>r[0]).join(','),JSON.stringify(sm.rows.map(r=>r[0])),fr.rows.map(r=>r[0]).join(','),fr.cols.join(',')]}""")
+        check("기호 안내: 위 칸 기호 표는 돌려서 읽기 · 진짜 S·M·L 사이즈는 안 바꿈 · 줄 이름 F는 바꿈", lgc, ["S,M", "어깨,가슴,소매,총장", '["S","M","L"]', "어깨,가슴,소매 부리", "F"])
         prod = words([("킥스", 200, 142, 70, 40), ("모노리스", 148, 1085, 125, 40), ("[허율x모노리스]", 44, 1382, 300, 46), ("DRAPE", 358, 1382, 130, 46), ("(BLACK)", 500, 1382, 200, 46),
                       ("304,000원", 42, 1775, 160, 30), ("15%", 42, 1828, 92, 46), ("258,400원", 148, 1828, 230, 46), ("197,210원", 76, 1960, 205, 42), ("나의", 292, 1965, 50, 30), ("할인가", 345, 1965, 100, 30)])
         r = pg.evaluate("w=>{const o=window.archiveShot.read(w,968,2376);return [o.brand,o.title,o.price]}", prod)

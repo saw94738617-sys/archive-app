@@ -152,12 +152,27 @@ function meta(doc,...names){for(const n of names){const el=doc.querySelector(`me
 
 /* 글자 기호 표: 'SIZE | A | B | C …' 칸 + 'A 어깨 / B 가슴 둘레 / C 밑단 …' 안내 → 기호를 치수 이름으로 바꿔 읽어요
    (A부터 이어진 기호 3개 이상 · 그중 2개 이상이 치수 이름일 때만 · S · M · L · F는 사이즈와 헷갈려서 안 바꿔요) */
-function letterLegend(doc){const LBN=/(총장|기장|어깨|가슴|소매|화장|허리|엉덩이|힙|허벅지|밑위|밑단|인심|길이|너비|폭|높이|둘레|width|length|chest|shoulder|sleeve|waist|hip|thigh|rise|hem|inseam)/i;
-  const map={};for(const ln of docText(doc).split("\n"))for(const pt of ln.split(/\s*[\/|,·]\s*|\s{2,}/)){const m=pt.trim().match(/^([A-Z])\s*[.:)\-]?\s+([^\d\/|,]{1,12})$/);
+function legendFromText(text){const LBN=/(총장|기장|어깨|가슴|소매|화장|허리|엉덩이|힙|허벅지|밑위|밑단|인심|길이|너비|폭|높이|둘레|width|length|chest|shoulder|sleeve|waist|hip|thigh|rise|hem|inseam)/i;
+  const map={};for(const ln of String(text||"").split("\n"))for(const pt of ln.split(/\s*[\/|,·]\s*|\s{2,}/)){const m=pt.trim().match(/^([A-Z])\s*[.:)\-]?\s+([^\d\/|,]{1,12})$/);
     if(m&&!map[m[1]]&&LBN.test(m[2]))map[m[1]]=m[2].replace(/\s+/g," ").trim()}
-  let n=0;while(map[String.fromCharCode(65+n)])n++;if(n<3)return null;const out={};for(let i=0;i<n;i++){const k=String.fromCharCode(65+i);if(!/[SMLF]/.test(k))out[k]=map[k]}return out}
+  let n=0;while(map[String.fromCharCode(65+n)])n++;if(n<3)return null;const out={};for(let i=0;i<n;i++){const k=String.fromCharCode(65+i);out[k]=map[k]}return out}
+/* S · M · L · F는 사이즈와 헷갈려서, 같은 표의 줄 이름 자리에 기호가 3개 이상 있을 때 그 줄 이름 자리에서만 바꿔요 */
+const LG_AMB=/^[SMLF]$/;
+function letterLegend(doc){return legendFromText(docText(doc))}
 function withLegend(doc){let lg=null;try{lg=letterLegend(doc)}catch(e){}if(!lg||!doc.body)return doc;const d=doc.cloneNode(true);let hit=0;
-  d.body.querySelectorAll("td,th,li,span,div,p,dt,dd").forEach(el=>{if(el.children.length)return;const t=clean(el.textContent);if(lg[t]){el.textContent=lg[t];hit++}});return hit>=2?d:doc}
+  const firstCell=el=>{const c=el.closest("td,th,li,dt");return !!c&&!c.previousElementSibling&&clean(c.textContent)===clean(el.textContent)};
+  const tblOf=el=>el.closest("table,ul,ol,dl")||d.body;const nFirst=new Map();
+  d.body.querySelectorAll("td,th,li,dt").forEach(c=>{if(c.previousElementSibling||c.children.length)return;const t=clean(c.textContent);if(lg[t]){const k=tblOf(c);nFirst.set(k,(nFirst.get(k)||0)+1)}});
+  d.body.querySelectorAll("td,th,li,span,div,p,dt,dd").forEach(el=>{if(el.children.length)return;const t=clean(el.textContent);if(!lg[t])return;
+    if(LG_AMB.test(t)&&!(firstCell(el)&&(nFirst.get(tblOf(el))||0)>=3))return;el.textContent=lg[t];hit++});return hit>=2?d:doc}
+/* 캡처 · 사진에서 읽은 표에도 기호 안내 적용 (줄 이름이 기호면 치수 이름으로, 기호가 위 칸에 있으면 표를 돌려서) */
+function legendChart(c,text){const lg=legendFromText(text);if(!c||!lg)return c;const isL=t=>!!lg[String(t||"").trim()];
+  if(c.cols.filter(isL).length>=3&&c.rows.filter(r=>!isL(r[0])).length>=1){const cols=c.rows.map(r=>r[0]);c={cols,rows:c.cols.map((k,j)=>[k,...c.rows.map(r=>r[j+1])])}}
+  const n=c.rows.filter(r=>isL(r[0])).length;if(n<2)return c;
+  return {...c,rows:c.rows.map(r=>{const t=String(r[0]||"").trim();if(!lg[t]||(LG_AMB.test(t)&&n<3))return r;return [lg[t],...r.slice(1)]})}}
+window.archiveLegendChart=legendChart;
+/* 사진 글자 → 줄 단위 글 (위치로 묶은 줄 + 읽은 글 그대로) */
+function ocrLines(r){let a="";try{a=wordsToRows((r&&r.words)||[]).map(x=>x.join(" ")).join("\n")}catch(e){}return a+"\n"+((r&&r.text)||"")}
 window.archiveLetterLegend=letterLegend;
 function findChart(doc){doc=withLegend(doc);
   const SZ=/^(XX?S|XX?L|XXXL|[SML]|FREE|F|\d{1,3}(\.\d)?|[0-9]{2}\/[0-9]{2}|US ?\d+(\.5)?|EU ?\d+|JP ?\d+)$/i,LB=/(총장|기장|어깨|가슴|소매|허리|엉덩이|힙|허벅지|밑위|밑단|발|길이|너비|폭|높이|width|length|chest|shoulder|sleeve|waist|hip|thigh|rise|hem|inseam|着丈|総丈|肩幅|身幅|袖丈|ウエスト|ウェスト|ヒップ|股上|股下|ワタリ|わたり|裾幅|足長)/i;
@@ -1648,13 +1663,13 @@ document.addEventListener("change",e=>{if(e.target.id!=="shotSrc")return;const a
 const LB_SHOT=/(총장|기장|어깨|가슴|소매|화장|허리|엉덩이|힙|허벅지|밑위|밑단|발볼|발길이|굽|length|chest|shoulder|sleeve|waist|hip|thigh|rise|hem|inseam|着丈|肩幅|身幅|袖丈)/i;
 async function chartFromShot(dataUrl){const st=OCR?await OCR.read({data:dataUrl}):null;if(!st)return null;
   const text=(st.text||"")+" "+(st.words||[]).map(w=>w.t).join(" ");const labs=(text.match(new RegExp(LB_SHOT.source,"gi"))||[]).length;
-  if(labs<2)return {r:st};const c=chartFromRows(wordsToRows(st.words));return {r:st,chart:c&&c.rows.length&&c.cols.length?c:null}}
+  if(labs<2)return {r:st};let c=chartFromRows(wordsToRows(st.words));try{c=legendChart(c,ocrLines(st))}catch(e){}return {r:st,chart:c&&c.rows.length&&c.cols.length?c:null}}
 async function fromShot(dataUrl){
   if(OCR){const dtOpen=typeof dt!=="undefined"&&dt.classList.contains("on");const recOpen=rec.classList.contains("on");
     if(dtOpen||recOpen){let res=null;try{res=await chartFromShot(dataUrl)}catch(e){}
       if(res&&res.chart){
-        if(recOpen){recChart=res.chart;recChartImg=dataUrl;renderChart();const ex=$("sztEx");if(ex)ex.hidden=true;toast(`캡처에서 사이즈표를 읽었어요 · ${res.chart.cols.join(" · ")}`);return}
-        const it=ITEMS.find(x=>x.id===dtId);if(it){it.chart=normChart(res.chart,it.c);it.chartImg=dataUrl;it.chartGen=false;it.upd=Date.now();dtSave(it,`캡처에서 사이즈표를 읽었어요 · ${res.chart.cols.join(" · ")}`);return}}
+        if(recOpen){recChart=res.chart;renderChart();const ex=$("sztEx");if(ex)ex.hidden=true;toast(`캡처에서 사이즈표를 읽었어요 · ${res.chart.cols.join(" · ")}`);return}
+        const it=ITEMS.find(x=>x.id===dtId);if(it){it.chart=normChart(res.chart,it.c);it.chartGen=false;it.upd=Date.now();dtSave(it,`캡처에서 사이즈표를 읽었어요 · ${res.chart.cols.join(" · ")}`);return}}
       if(res&&res.r&&!res.chart&&LB_SHOT.test(res.r.text||"")&&dtOpen){toast("사이즈표 모양을 못 읽었어요 · 표 부분만 보이게 다시 캡처해 주세요");return}}}
   if(!rec.classList.contains("on")){openRec();setKind("wish")}
   const st=$("fetchStatus");
@@ -1761,7 +1776,7 @@ async function chartFromDetail(urls,want){let n=0;want=want||0;
       if(!SZ_WORD.test(r.text||""))continue;let c;{const rows=wordsToRows(r.words);c=bestChart(chartFromRows(rows),chartFromOcrLines(rows.map(x=>x.join(" "))))}
       /* 표가 덜 읽혔으면(판매처 사이즈 수보다 적거나 2개 이하) 2배로 키워서 한 번 더 · 더 많이 읽힌 쪽을 써요 */
       if(!c||c.cols.length<Math.max(3,Math.min(want,8))||chartClean(c)<0.9){try{const big=await upscale2(d);if(big){const r2=await OCR.read({data:big});const rows2=wordsToRows(r2.words);const c2=bestChart(chartFromRows(rows2),chartFromOcrLines(rows2.map(x=>x.join(" "))));if(c2&&c2.rows.length)c=bestChart(c,c2)}}catch(e){}}
-      if(c)c=normChart(c);
+      if(c){try{c=legendChart(c,ocrLines(r))}catch(e){}c=normChart(c)}
       if(c&&c.rows.length&&c.cols.length){devLog({k:"ok",host:"상세 이미지 사이즈표",msg:`${c.cols.join("/")} · ${c.rows.map(x=>x[0]).join("/")}`});return {chart:c,img:d}}}}
   return null}
 window.archiveChart={shoeChart,chartFromDetail,sizePairsFrom,sizeKey,findChart};
@@ -1795,7 +1810,7 @@ async function chartForItem(it,say,why,pre){say=say||(()=>{});why=why||[];pre=pr
       try{for(const c of await searchShop(o,q)){const sc=Math.max(simName(it.name,c.name),simName(q,c.name));if(sc>=0.45&&(!best||sc>best.score))best={...c,score:sc}}}catch(e){}
       if(best&&!tried.has(best.url)){tried.add(best.url);let P=null;try{P=await readProduct(best.url);it.__readOk=true}catch(e){}
         if(P){if(P.chart)return {chart:P.chart,how:"공식몰 사이즈표",official:true};if(P.detail&&P.detail.length&&OCR){say("공식몰 상세 이미지에서 사이즈표 찾는 중…");try{const r=await chartFromDetail(P.detail);if(r)return {chart:r.chart,img:r.img,how:"공식몰 상세 이미지"}}catch(e){}}}}}}
-  if(it.chartImg&&OCR){say("저장된 사이즈표 사진 읽는 중…");try{const r=await OCR.read({data:it.chartImg});const c=chartFromRows(wordsToRows(r.words));if(c&&c.rows.length)return {chart:c,how:"사이즈표 사진"}}catch(e){}}
+  if(it.chartImg&&OCR){say("저장된 사이즈표 사진 읽는 중…");try{const r=await OCR.read({data:it.chartImg});let c=chartFromRows(wordsToRows(r.words));try{c=legendChart(c,ocrLines(r))}catch(e){}if(c&&c.rows.length)return {chart:c,how:"사이즈표 사진"}}catch(e){}}
   /* 옷 카테고리(아우터 · 상의 · 하의 등)면 신발 환산표는 절대 안 넣어요 */
   const clothCat=!!it.c&&it.c!=="shoes"&&it.c!=="acc"&&it.c!=="ex";
   const isShoe=!clothCat&&(it.c==="shoes"||SHOE_RE.test(it.name||"")||!!pairs);
@@ -1818,15 +1833,24 @@ async function fillChart(it,say,why,pre){const r=await chartForItem(it,say,why,p
   const tried=it.__readOk||!it.__readFail;delete it.__readOk;delete it.__readFail;if(tried&&!it.chartTried){it.chartTried=true;it.upd=Date.now()}
   if(!r)return false;it.chart=r.gen?r.chart:normChart(r.chart,it.c);it.chartSrc=r.official?"official":"";if(r.img&&!it.chartImg)it.chartImg=r.img;it.chartGen=!!r.gen;it.upd=Date.now();return r.how}
 if(typeof chartHTML==="function"){const _ch=chartHTML;chartHTML=function(it){let h=_ch(it);const need=!hasChart(it)||it.chartGen||isGenChart(it.chart);
-  if(!need)return h.replace(/<\/div>$/,`<button type="button" class="altshop" id="dtChart" style="margin-top:8px">📏 사이즈표 다시 가져오기</button><p class="note" id="dtChartSt" hidden></p></div>`);const btn=`<button type="button" class="altgo" id="dtChart" style="margin-top:8px">📏 사이즈표 ${hasChart(it)?"실측으로 다시 ":""}가져오기</button><p class="note" id="dtChartSt" hidden></p>`;
+  const shot=`<label class="altshop" id="dtChartShot" style="margin-top:8px;display:block;text-align:center;cursor:pointer">📷 캡처로 사이즈표 넣기<input type="file" id="dtChartFile" accept="image/*" hidden></label>`;
+  if(!need)return h.replace(/<\/div>$/,`<button type="button" class="altshop" id="dtChart" style="margin-top:8px">📏 사이즈표 다시 가져오기</button>${shot}<p class="note" id="dtChartSt" hidden></p></div>`);const btn=`<button type="button" class="altgo" id="dtChart" style="margin-top:8px">📏 사이즈표 ${hasChart(it)?"실측으로 다시 ":""}가져오기</button>${shot}<p class="note" id="dtChartSt" hidden></p>`;
   if(!h)return `<div class="dsec"><h3>사이즈표</h3>${btn}</div>`;return h.replace(/<\/div>$/,btn+"</div>")};window.chartHTML=chartHTML}
 document.addEventListener("click",async e=>{const b=e.target.closest("#dtChart");if(!b)return;const it=ITEMS.find(x=>x.id===dtId);if(!it)return;
   if(!NATIVE){toast("사이즈표 가져오기는 폰 앱에서 돼요");return}
   const st=$("dtChartSt");b.disabled=true;const say=t=>{if(st){st.hidden=false;st.innerHTML='<span class="spin"></span>'+escH(t)}};
   const why=[];const how=await fillChart(it,say,why);b.disabled=false;
-  if(how){dtSave(it,"✓ 사이즈표를 채웠어요 · "+how)}else if(st){const hasOff=(it.sellers||[]).some(x=>isOfficialSeller(it,x));const o=!hasOff&&it.brand&&officialFromBR({ko:it.brand,en:it.brand});if(hasOff&&!why.length)why.push("공식몰 페이지에서 표를 못 알아봤어요 · 사이즈표 부분을 캡처해서 📷 사진으로 넣어 주세요");
-    st.innerHTML=escH("사이즈표를 못 찾았어요 · "+(why.length?why.join(" · "):""))+(o?"<br>"+offPickBtn(o,it.name,it.brand).replace("data-offpick=",`data-pickid="${escH(it.id)}" data-offpick=`):"<br><small>판매처 링크나 사이즈표 사진을 넣어 보세요</small>");
+  if(how){dtSave(it,"✓ 사이즈표를 채웠어요 · "+how)}else if(st){const hasOff=(it.sellers||[]).some(x=>isOfficialSeller(it,x));const o=!hasOff&&it.brand&&officialFromBR({ko:it.brand,en:it.brand});if(hasOff&&!why.length)why.push("공식몰 페이지에서 표를 못 알아봤어요 · 사이즈표 부분을 캡처해서 위의 📷 캡처로 사이즈표 넣기를 눌러 주세요");
+    st.innerHTML=escH("사이즈표를 못 찾았어요 · "+(why.length?why.join(" · "):""))+(o?"<br>"+offPickBtn(o,it.name,it.brand).replace("data-offpick=",`data-pickid="${escH(it.id)}" data-offpick=`):"<br><small>판매처 링크를 넣거나 📷 캡처로 사이즈표 넣기를 해 보세요</small>");
   }});
+/* 📷 캡처로 사이즈표 넣기: 캡처는 글자만 읽고 버려요(사진 저장 안 함) · 표만 다른 옷과 같은 모양으로 저장 */
+document.addEventListener("change",async e=>{if(e.target.id!=="dtChartFile")return;const f=e.target.files&&e.target.files[0];e.target.value="";if(!f)return;
+  const it=ITEMS.find(x=>x.id===dtId);if(!it)return;if(!OCR){toast("캡처 글자 읽기는 폰 앱 · PC 홈페이지에서 돼요");return}
+  const st=$("dtChartSt");if(st){st.hidden=false;st.innerHTML='<span class="spin"></span>캡처에서 사이즈표 읽는 중…'}
+  let res=null;try{const d=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(f)});res=await chartFromShot(d)}catch(err){}
+  if(res&&res.chart){it.chart=normChart(res.chart,it.c);it.chartGen=false;it.chartSrc="shot";it.upd=Date.now();dtSave(it,`캡처에서 사이즈표를 읽었어요 · ${it.chart.cols.join(" · ")}`);return}
+  if(st)st.textContent="캡처에서 사이즈표 모양을 못 읽었어요 · 표 부분(사이즈 · 숫자 · 기호 설명)만 보이게 다시 캡처해 주세요";
+  try{devLog({k:"fail",host:"캡처 사이즈표",msg:((res&&res.r&&res.r.text)||"").slice(0,120)})}catch(_){}});
 /* 설정: 사이즈표 없는 옷 한꺼번에 채우기 */
 function chartAllRow(){const g=$("gdAgain");if(!g||$("chartAll"))return;const r=document.createElement("button");r.type="button";r.className="row";r.id="chartAll";
   r.innerHTML='<span class="lb">사이즈표 없는 옷 채우기<small>이미 저장한 옷도 쇼핑몰 · 상세 이미지에서 사이즈표를 찾아 채워요</small></span><span class="val"></span>';g.after(r)}
@@ -1866,7 +1890,7 @@ function chartFromRows0(rows){if(rows.length<2)return null;const esc=t=>String(t
   try{return findChart(new DOMParser().parseFromString(html,"text/html"))}catch(e){return null}}
 async function ocrChart(dataUrl){if(!OCR){toast("사진 글자 읽기는 폰 앱에서 돼요");return}
   const st=$("ocrSt");if(st){st.hidden=false;st.innerHTML='<span class="spin"></span>사진에서 글자 읽는 중…'}
-  try{const r=await OCR.read({data:dataUrl});const rows=wordsToRows(r.words);const c=chartFromRows(rows);
+  try{const r=await OCR.read({data:dataUrl});const rows=wordsToRows(r.words);let c=chartFromRows(rows);try{c=legendChart(c,ocrLines(r))}catch(e){}
     if(c&&c.rows.length){recChart=c;renderChart();const ex=$("sztEx");if(ex)ex.hidden=true;if(st)st.textContent=`✓ 사진에서 표를 읽었어요 · 사이즈 ${c.cols.length}개 · 항목 ${c.rows.length}개 · 틀린 칸은 눌러서 고쳐 주세요`;devLog({k:"ok",host:"사진 글자 읽기",msg:`${c.cols.join("/")} · ${c.rows.map(x=>x[0]).join("/")}`})}
     else{if(st)st.textContent="사진에서 사이즈표 모양을 찾지 못했어요 · 표 부분만 잘라서 다시 해 보거나 직접 적어 주세요";devLog({k:"fail",host:"사진 글자 읽기",msg:(r.text||"").slice(0,120)})}}
   catch(e){if(st)st.textContent="글자를 읽지 못했어요 · "+(e.message||e)}}
