@@ -1097,8 +1097,8 @@ if(NATIVE){setTimeout(async()=>{await bgSetup();let asked=false;try{asked=localS
   if(!asked&&onboarded){try{localStorage.setItem("archive-notifask","1")}catch(e){}notifPerm(true)}},3000)}
 function addNotifRow(){const card=$("alTest")&&$("alTest").parentElement;if(!card||$("alPush"))return;
   const mk=(id,lb,sub)=>{const r=document.createElement("button");r.type="button";r.className="row";r.id=id;r.innerHTML=`<span class="lb">${lb}<small id="${id}Sub">${sub}</small></span><span class="val" id="${id}Val"></span>`;card.insertBefore(r,$("alTest"));return r};
+  if(!NTP)return; /* PC 홈페이지에선 폰 알림이 안 되니 줄을 아예 안 보여줘요 */
   const row=mk("alPush","폰 알림","새 버전이 나오면 폰 알림바로 알려줘요 · 1시간마다 확인");
-  if(!NTP){$("alPushVal").textContent="앱에서만";return}
   const rTest=mk("alPushTest","폰 알림 테스트","지금 알림바로 테스트 알림을 보내요");
   const rNow=mk("alPushNow","지금 새 버전 확인","마지막 확인 기록을 불러오는 중…");
   const rBat=mk("alPushBat","배터리 최적화 제외","폰이 알림 확인을 미루지 않게 해요");const rHelp=mk("alPushBatHelp","그래도 앱을 켜야 알림이 오면","갤럭시 절전 예외 앱에 넣는 방법");

@@ -344,6 +344,12 @@ def run():
             const fr=L({cols:['F'],rows:[['A','40'],['B','50'],['F','9']]},'A 어깨 / B 가슴 / C 소매 / D 총장 / E 밑단 / F 소매 부리');
             return [tr.cols.join(','),tr.rows.map(r=>r[0]).join(','),JSON.stringify(sm.rows.map(r=>r[0])),fr.rows.map(r=>r[0]).join(','),fr.cols.join(',')]}""")
         check("기호 안내: 위 칸 기호 표는 돌려서 읽기 · 진짜 S·M·L 사이즈는 안 바꿈 · 줄 이름 F는 바꿈", lgc, ["S,M", "어깨,가슴,소매,총장", '["S","M","L"]', "어깨,가슴,소매 부리", "F"])
+        dum = pg.evaluate("""async()=>{const w=ms=>new Promise(r=>setTimeout(r,ms));const tx=()=>[...document.querySelectorAll('.toast')].map(t=>t.textContent).join('|');
+            try{addNotifRow()}catch(e){};const push=!!document.getElementById('alPush');
+            openRec();await w(150);$('addLink').value='';$('addLinkBtn').click();await w(100);const t1=tx();document.getElementById('rec').classList.remove('on');
+            openBR();await w(150);$('brNewName').value='';document.getElementById('brAdd').click();await w(100);const t2=tx();document.getElementById('brandsPanel').classList.remove('on');
+            return [push,/판매처 링크를 먼저/.test(t1),/이름을 먼저/.test(t2)]}""")
+        check("PC 홈페이지엔 폰 알림 줄 없음 · 빈칸 ＋추가는 안내", dum, [False, True, True])
         prod = words([("킥스", 200, 142, 70, 40), ("모노리스", 148, 1085, 125, 40), ("[허율x모노리스]", 44, 1382, 300, 46), ("DRAPE", 358, 1382, 130, 46), ("(BLACK)", 500, 1382, 200, 46),
                       ("304,000원", 42, 1775, 160, 30), ("15%", 42, 1828, 92, 46), ("258,400원", 148, 1828, 230, 46), ("197,210원", 76, 1960, 205, 42), ("나의", 292, 1965, 50, 30), ("할인가", 345, 1965, 100, 30)])
         r = pg.evaluate("w=>{const o=window.archiveShot.read(w,968,2376);return [o.brand,o.title,o.price]}", prod)
