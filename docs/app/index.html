@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>아카이브</title>
-<script>window.ARCHIVE_VERSION="0.1.182 웹";window.ARCHIVE_WEB=true;document.documentElement.classList.add("pcmode");window.ARCHIVE_GOOGLE_CLIENT="628094550104-csrvkgbh1glas2sssvhco52g6qm3bdiq.apps.googleusercontent.com";</script>
+<script>window.ARCHIVE_VERSION="0.1.184 웹";window.ARCHIVE_WEB=true;document.documentElement.classList.add("pcmode");window.ARCHIVE_GOOGLE_CLIENT="628094550104-csrvkgbh1glas2sssvhco52g6qm3bdiq.apps.googleusercontent.com";</script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Cormorant+Garamond:ital,wght@0,500;1,500&family=Noto+Sans+KR:wght@400;500;700;900&family=Noto+Serif+KR:wght@400;600&family=IBM+Plex+Mono:wght@400;600&display=swap">
 <style>
 /* Layout: mobile-first app screen. Full-bleed moving film hero with a transparent top bar (☰ 🔍 · logo · ＋ ♡), then a Pinterest-style masonry of items. Categories live in the ☰ drawer. Single look, denim-label palette. */
@@ -1070,6 +1070,7 @@ a.row{text-decoration:none;color:inherit}
         <button class="row" type="button" id="customBtn" hidden><span class="lb">커스텀 색 고르기<small>배경 · 카드 · 글자 · 포인트</small></span><span class="val" id="customVal"></span></button>
         <div class="heroPick" id="heroPick" aria-label="첫 화면 사진"></div>
         <p class="hpnote">사진을 누르면 첫 화면에서 보이는 위치를 바꿀 수 있어요 · ✕로 빼기</p>
+        <div class="row"><span class="lb">배경 지우기 (실험)<small id="cutSub">끄면 쇼핑몰 원래 사진 그대로 보여요</small></span><button class="sw" type="button" role="switch" aria-checked="false" id="swCut" aria-label="배경 지우기"></button></div>
         <div class="row"><span class="lb">첫 화면 사진 자동 넘김</span><button class="sw" type="button" role="switch" aria-checked="true" aria-label="사진 자동 넘김"></button></div>
         <div class="row"><span class="lb">한 줄에 보는 개수<small>목록 위 버튼으로도 바꿀 수 있어요</small></span><div class="seg" data-seg id="setCols"><button type="button" data-n="1" aria-pressed="false">1개</button><button type="button" data-n="2" aria-pressed="true">2개</button><button type="button" data-n="3" aria-pressed="false">3개</button><button type="button" data-n="4" aria-pressed="false">4개</button></div></div>
         <div class="row"><span class="lb">가격 숨기기<small>다른 사람에게 보여줄 때</small></span><button class="sw" type="button" role="switch" aria-checked="false" aria-label="가격 숨기기"></button></div>
@@ -2333,7 +2334,8 @@ $("rec").addEventListener("change",async e=>{if(e.target.id!=="xAdd")return;cons
   for(const f0 of fs){let f=f0;try{f=await shrink(f0,1600)}catch(err){}const u=await new Promise(ok=>{const r=new FileReader();r.onload=()=>ok(r.result);r.readAsDataURL(f)});recExtra.push(u)}
   renderXPhotos();toast(fs.length+"장 추가했어요")});
 /* 상세: 여러 장이면 넘겨 보기 */
-function cutOn(){try{return localStorage.getItem("archive-cut")!=="off"}catch(e){return true}}
+/* 배경 지우기는 기본으로 꺼요(사진마다 결과가 들쭉날쭉) · 설정에서 '배경 지우기 (실험)'을 켜면 다시 보여요 */
+function cutOn(){try{return localStorage.getItem("archive-cut")==="on"}catch(e){return false}}
 function galleryHTML(it){const all=[it.photo,...(it.photos||[])].filter(v=>v&&!String(v).startsWith("idb:"));if(all.length<2)return null;
   return `<div class="dphoto dgal"><div class="dtrack" id="dTrack">${all.map((u,i)=>`<img src="${escH(u)}" alt="${escH(it.name)} ${i+1}">`).join("")}</div><span class="dcount" id="dCount">1 / ${all.length}</span><button type="button" class="dnav dprev" data-gnav="-1" aria-label="이전 사진">‹</button><button type="button" class="dnav dnext" data-gnav="1" aria-label="다음 사진">›</button></div>`}
 /* 사진 넘기기: 좌우 버튼 · 키보드 ← → (PC) */
