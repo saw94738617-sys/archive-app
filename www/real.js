@@ -1886,6 +1886,8 @@ window.archiveOcr={wordsToRows,chartFromRows};
 /* ---------- 23) 사진 원본 화질로 저장 ---------- */
 const hqOn=()=>{try{return localStorage.getItem("archive-hq")==="1"}catch(e){return false}};
 {const _sh=shrink;shrink=async function(file,max){if(hqOn())return file;return _sh.apply(this,arguments)}}
+function paintCut(){const s=$("swCut");if(!s)return;const on=typeof cutOn==="function"&&cutOn();s.setAttribute("aria-checked",on);$("cutSub").textContent=on?"옷만 남기고 배경을 지워서 보여줘요 · 사진에 따라 옷이 같이 지워질 수 있어요":"끄면 쇼핑몰 원래 사진 그대로 보여요"}
+if($("swCut")){paintCut();$("swCut").addEventListener("click",e=>{e.stopPropagation();const on=!(typeof cutOn==="function"&&cutOn());try{localStorage.setItem("archive-cut",on?"on":"off")}catch(x){}paintCut();if(typeof renderPins==="function")renderPins();toast(on?"배경 지우기를 켰어요 · 사진을 차례로 만들어요":"배경 지우기를 껐어요 · 원래 사진으로 보여요");if(on)setTimeout(()=>makeCutouts().catch(()=>{}),500)})}
 function paintHQ(){const s=$("swHQ");if(!s)return;s.setAttribute("aria-checked",hqOn());$("hqSub").textContent=hqOn()?"새로 넣는 사진은 줄이지 않고 원래 화질로 저장해요 · 용량을 더 써요":"끄면 줄여서 저장해요 (용량 절약)"}
 $("swHQ").addEventListener("click",e=>{e.stopPropagation();try{localStorage.setItem("archive-hq",hqOn()?"0":"1")}catch(x){}paintHQ();toast(hqOn()?"이제 사진을 원본 화질로 저장해요":"사진을 줄여서 저장해요")});
 paintHQ();
@@ -2159,7 +2161,7 @@ function cutoutFrom(img){const MAX=640;let w=img.naturalWidth,h=img.naturalHeigh
   return out.toDataURL("image/png")}
 async function photoData(u){if(!u)return null;if(u.startsWith("data:"))return u;if(u.startsWith("idb:"))return null;if(!NATIVE)return null;try{return await blobToDataURL(await getImageBlob(u))}catch(e){return null}}
 let cutBusy=false;
-async function makeCutouts(){if(cutBusy)return;cutBusy=true;let n=0;
+async function makeCutouts(){if(cutBusy||(typeof cutOn==="function"&&!cutOn()))return;cutBusy=true;let n=0;
   try{for(const it of ITEMS){const src=it.photo;if(!src||String(src).startsWith("idb:"))continue;const sig="c4:"+hashStr(String(src).slice(0,200)+String(src).length);
       if(it.cutOf===sig)continue;if(!NATIVE&&!String(src).startsWith("data:"))continue;
       const data=await photoData(src);if(!data)continue;

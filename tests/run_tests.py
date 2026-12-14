@@ -248,6 +248,10 @@ def run():
           return [a,dec,P.currency,P.price,P.images.length,P.whole,Q.name,!!(Q.stock&&Q.stock['M']),Q.whole]}""")
         check("쇼핑몰 프로그램 점검: EUC-KR · Shift_JIS 알아보기 · 원화에 USD 붙은 가격 · 관련 상품 옵션 무시", pl,
               [["euc-kr", "", "shift_jis", ""], "코트", "KRW", 199000, 2, "in", "무스탕", False, "in"])
+        pc = b.new_page(); pc.goto(INDEX); pc.wait_for_timeout(900)
+        ct2 = pc.evaluate("""()=>{localStorage.removeItem('archive-cut');const a=cutOn();const s=document.getElementById('swCut');const b=s&&s.getAttribute('aria-checked');s.click();const c=cutOn();s.click();return [a,b,c,cutOn()]}""")
+        pc.close()
+        check("배경 지우기: 기본은 꺼짐 · 설정에서 켜고 끌 수 있음", ct2, [False, "false", True, False])
         nc = pg.evaluate("""()=>{const N=window.archiveNormChart;
           const a=N({cols:['M','S','L'],rows:[['Chest (cm)','56cm','54 cm','58'],['Length','72','70','74'],['Sleeve','x','61','63']]},'top');
           const b=N({cols:['30','32'],rows:[['総丈','100','101'],['ウエスト','79','84'],['股上','26','27'],['わたり幅','35.3','36.5']]},'bottom');
@@ -384,7 +388,7 @@ def run():
         pg = b.new_page()
         pg.on("pageerror", lambda e: errs.append(str(e)))
         pg.goto(INDEX); pg.wait_for_timeout(1000)
-        tg = pg.evaluate("""async()=>{const o=document.getElementById('ob');if(o)o.hidden=true;
+        tg = pg.evaluate("""async()=>{localStorage.setItem('archive-cut','on');const o=document.getElementById('ob');if(o)o.hidden=true;
           ITEMS.push({id:'ct1',kind:'wish',c:'top',name:'x',photo:'data:image/png;base64,AAA',cut:'data:image/png;base64,CUT'});renderPins();
           const has=()=>!!document.querySelector('.pin[data-id="ct1"] .cutph');const a=has();openDetail('ct1');$('dtCutTog').click();await new Promise(r=>setTimeout(r,200));
           const b=has();const n=!!ITEMS.find(x=>x.id==='ct1').noCut;return [a,b,n]}""")
