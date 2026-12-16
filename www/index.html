@@ -1302,7 +1302,7 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape"&&sets.classList.cont
 const rec=$("rec");let recKind="arc",recCat="",recPhotoUrl="";
 /* 링크는 http · https만 (javascript: 같은 주소가 기록에 섞여도 눌러서 실행되지 않게) */
 function safeHref(u){u=String(u||"").trim();return /^https?:\/\//i.test(u)?u:"#"}
-function toast(t){const el=$("toast");el.textContent=t;el.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>el.hidden=true,2400)}
+function toast(t,ms){const el=$("toast");el.textContent=t;el.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>el.hidden=true,ms||2400)}
 function today(){const d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,10)}
 let editingId=null,recPhotoCleared=false;
 function openRec(){editingId=null;recPhotoCleared=false;window.__pickOrig=null;window.__receipt=null;window.__findOff=null;window.__shotPhoto=null;window.__chartTried=false;
