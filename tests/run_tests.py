@@ -332,12 +332,21 @@ def run():
                ("C", 305, 1295, 18, 30), ("밑단", 330, 1295, 50, 30), ("/", 385, 1295, 8, 30), ("D", 400, 1295, 18, 30), ("소매", 425, 1295, 50, 30), ("길이", 480, 1295, 50, 30), ("/", 535, 1295, 8, 30),
                ("E", 550, 1295, 18, 30), ("소매", 575, 1295, 50, 30), ("통", 630, 1295, 25, 30), ("/", 660, 1295, 8, 30), ("F", 675, 1295, 18, 30), ("소매", 700, 1295, 50, 30), ("부리", 755, 1295, 50, 30), ("/", 810, 1295, 8, 30),
                ("G", 55, 1340, 18, 30), ("총장", 80, 1340, 55, 30)]
-        lgs = pg.evaluate("""async(W)=>{window.__W=W;ITEMS.push({id:'lgs',kind:'wish',c:'outer',name:'B',sellers:[]});openDetail('lgs');
-            const btn=!!document.querySelector('#dtChartShot input[type=file]');
+        lgs = pg.evaluate("""async(W)=>{window.__W=W;ITEMS.push({id:'lgh',kind:'wish',c:'outer',name:'H',sellers:[]});openDetail('lgh');const hid=!document.getElementById('dtChartShot');
+            ITEMS.push({id:'lgs',kind:'wish',c:'outer',name:'B',sellers:[],chartTried:true});openDetail('lgs');
+            const btn=hid&&!!document.getElementById('dtChartShot')&&!!document.getElementById('dtChartFile');
             await window.archiveShot.from('data:image/jpeg;base64,AAAA');const it=ITEMS.find(x=>x.id==='lgs');const c=it.chart||{cols:[],rows:[]};
             const g=n=>(c.rows.find(r=>r[0]===n)||[]).slice(1).join(',');
             return [btn,c.cols.join(','),g('어깨'),g('총장'),c.rows.some(r=>/^[A-G]$/.test(r[0])),c.rows.some(r=>/부리/.test(r[0])),!!it.chartImg]}""", words(lw))
-        check("기호 표 캡처 → 치수 이름(F 포함)으로 · 캡처 사진은 저장 안 함 · 사이즈표 칸에 캡처 버튼", lgs, [True, "L,XL", "51,52.5", "96,97", False, True, False])
+        check("기호 표 캡처 → 치수 이름(F 포함)으로 · 캡처 사진은 저장 안 함 · 캡처 버튼은 자동으로 못 가져왔을 때만", lgs, [True, "L,XL", "51,52.5", "96,97", False, True, False])
+        shr = pg.evaluate("""async(W)=>{window.__W=W;const w=ms=>new Promise(r=>setTimeout(r,ms));
+            const none=await window.archiveChartShared('data:image/jpeg;base64,AAAA');
+            ITEMS.push({id:'shr',kind:'wish',c:'outer',name:'S',sellers:[{shop:'o',url:'https://off.example/p/1',star:true}],chartTried:true});const n=ITEMS.length;
+            localStorage.setItem('archive-chartwait',JSON.stringify({id:'shr',until:Date.now()+60000}));
+            const ok=await window.archiveChartShared('data:image/jpeg;base64,AAAA');await w(100);const it=ITEMS.find(x=>x.id==='shr');
+            localStorage.setItem('archive-chartwait',JSON.stringify({id:'shr',until:Date.now()-1}));const late=await window.archiveChartShared('data:image/jpeg;base64,AAAA');
+            return [none,ok,ITEMS.length===n,!!(it.chart&&it.chart.rows.some(r=>r[0]==='어깨')),!!it.chartImg,localStorage.getItem('archive-chartwait')===null||late===false,late]}""", words(lw))
+        check("공식몰 캡처 공유 → 기다리던 옷에 사이즈표만(새 옷 · 사진 없음) · 기다림 없거나 15분 지나면 원래대로", shr, [False, True, True, True, False, True, False])
         lgc = pg.evaluate("""()=>{const L=window.archiveLegendChart,t='A 어깨 / B 가슴 / C 소매 / D 총장';
             const tr=L({cols:['A','B','C','D'],rows:[['S','40','50','60','70'],['M','41','52','61','72']]},t);
             const sm=L({cols:['A','B'],rows:[['S','1','2'],['M','3','4'],['L','5','6']]},'S 어깨 / M 가슴');

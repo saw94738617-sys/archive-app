@@ -1521,7 +1521,7 @@ async function pullWatch(){if(!NTP||!NTP.pullAlerts)return;let r;try{r=await NTP
   if(r.open){const it=ITEMS.find(x=>x.id===r.open);if(it)setTimeout(()=>openDetail(it.id),300)}
   if(r.openUpdate)setTimeout(async()=>{window.__lastUpdCheck=Date.now();const ok=await checkUpdate(false);if(!ok)toast(`최신 버전이에요 · v${window.ARCHIVE_VERSION}`)},300);
   if(r.share)setTimeout(()=>fromShare(r.share,r.shareSub||""),350);
-  if(r.shareImg)setTimeout(()=>fromShot(r.shareImg),r.share?1500:350);
+  if(r.shareImg)setTimeout(async()=>{if(!r.share&&await chartFromSharedShot(r.shareImg))return;fromShot(r.shareImg)},r.share?1500:350);
   if(r.lastAt){try{localStorage.setItem("archive-bgalert",JSON.stringify({at:r.lastAt,msg:r.lastMsg||""}))}catch(e){}}}
 {const _pa4=persistAll;persistAll=async function(){const r=await _pa4.apply(this,arguments);pushWatch();return r}}
 if(NATIVE){const go=()=>{if(!window.__archLoaded){setTimeout(go,500);return}pullWatch().then(pushWatch)};setTimeout(go,800);
@@ -1833,16 +1833,35 @@ async function fillChart(it,say,why,pre){const r=await chartForItem(it,say,why,p
   const tried=it.__readOk||!it.__readFail;delete it.__readOk;delete it.__readFail;if(tried&&!it.chartTried){it.chartTried=true;it.upd=Date.now()}
   if(!r)return false;it.chart=r.gen?r.chart:normChart(r.chart,it.c);it.chartSrc=r.official?"official":"";if(r.img&&!it.chartImg)it.chartImg=r.img;it.chartGen=!!r.gen;it.upd=Date.now();return r.how}
 if(typeof chartHTML==="function"){const _ch=chartHTML;chartHTML=function(it){let h=_ch(it);const need=!hasChart(it)||it.chartGen||isGenChart(it.chart);
-  const shot=`<label class="altshop" id="dtChartShot" style="margin-top:8px;display:block;text-align:center;cursor:pointer">📷 캡처로 사이즈표 넣기<input type="file" id="dtChartFile" accept="image/*" hidden></label>`;
+  const shot=hasChart(it)||!it.chartTried?"":shotBtnHTML();/* 📷는 자동으로 못 가져왔을 때만 */
   if(!need)return h.replace(/<\/div>$/,`<button type="button" class="altshop" id="dtChart" style="margin-top:8px">📏 사이즈표 다시 가져오기</button>${shot}<p class="note" id="dtChartSt" hidden></p></div>`);const btn=`<button type="button" class="altgo" id="dtChart" style="margin-top:8px">📏 사이즈표 ${hasChart(it)?"실측으로 다시 ":""}가져오기</button>${shot}<p class="note" id="dtChartSt" hidden></p>`;
   if(!h)return `<div class="dsec"><h3>사이즈표</h3>${btn}</div>`;return h.replace(/<\/div>$/,btn+"</div>")};window.chartHTML=chartHTML}
 document.addEventListener("click",async e=>{const b=e.target.closest("#dtChart");if(!b)return;const it=ITEMS.find(x=>x.id===dtId);if(!it)return;
   if(!NATIVE){toast("사이즈표 가져오기는 폰 앱에서 돼요");return}
   const st=$("dtChartSt");b.disabled=true;const say=t=>{if(st){st.hidden=false;st.innerHTML='<span class="spin"></span>'+escH(t)}};
   const why=[];const how=await fillChart(it,say,why);b.disabled=false;
-  if(how){dtSave(it,"✓ 사이즈표를 채웠어요 · "+how)}else if(st){const hasOff=(it.sellers||[]).some(x=>isOfficialSeller(it,x));const o=!hasOff&&it.brand&&officialFromBR({ko:it.brand,en:it.brand});if(hasOff&&!why.length)why.push("공식몰 페이지에서 표를 못 알아봤어요 · 사이즈표 부분을 캡처해서 위의 📷 캡처로 사이즈표 넣기를 눌러 주세요");
+  if(how){dtSave(it,"✓ 사이즈표를 채웠어요 · "+how)}else if(st){const hasOff=(it.sellers||[]).some(x=>isOfficialSeller(it,x));const o=!hasOff&&it.brand&&officialFromBR({ko:it.brand,en:it.brand});if(hasOff&&!why.length)why.push("공식몰 페이지에서 표를 못 알아봤어요 · 아래 📷 버튼으로 사이즈표를 캡처해서 공유해 주세요");
     st.innerHTML=escH("사이즈표를 못 찾았어요 · "+(why.length?why.join(" · "):""))+(o?"<br>"+offPickBtn(o,it.name,it.brand).replace("data-offpick=",`data-pickid="${escH(it.id)}" data-offpick=`):"<br><small>판매처 링크를 넣거나 📷 캡처로 사이즈표 넣기를 해 보세요</small>");
+    if(!$("dtChartShot"))st.insertAdjacentHTML("beforebegin",shotBtnHTML());
   }});
+/* 📷 캡처로 사이즈표 넣기 — 공식몰 링크가 있으면 그 페이지를 브라우저로 열고, 캡처를 공유 → 아카이브로 받으면 이 옷 사이즈표로 넣어요(15분 동안 기다림) · 링크가 없거나 PC면 갤러리에서 고르기 */
+function shotBtnHTML(){return `<button type="button" class="altshop" id="dtChartShot" style="margin-top:8px;display:block;width:100%;text-align:center">📷 캡처로 사이즈표 넣기</button><input type="file" id="dtChartFile" accept="image/*" hidden>`}
+function chartPageUrl(it){const ls=(it.sellers||[]).filter(x=>/^https?:/.test(x.url||""));const off=ls.find(x=>typeof isOfficialSeller==="function"&&isOfficialSeller(it,x));return ((off||ls.find(x=>x.star)||ls[0])||{}).url||""}
+const CHARTWAIT_K="archive-chartwait",CHARTWAIT_MS=15*60*1000;
+function chartWait(){try{const w=JSON.parse(localStorage.getItem(CHARTWAIT_K)||"null");if(w&&w.id&&Date.now()<w.until&&ITEMS.some(x=>x.id===w.id))return w}catch(e){}return null}
+function chartWaitEnd(){try{localStorage.removeItem(CHARTWAIT_K)}catch(e){}}
+document.addEventListener("click",e=>{const b=e.target.closest("#dtChartShot");if(!b)return;e.preventDefault();const it=ITEMS.find(x=>x.id===dtId);if(!it)return;const u=chartPageUrl(it);
+  if(NATIVE&&u){try{localStorage.setItem(CHARTWAIT_K,JSON.stringify({id:it.id,until:Date.now()+CHARTWAIT_MS}))}catch(_){}window.open(u,"_system");
+    toast("사이즈표 부분을 캡처해서 공유 → 아카이브를 눌러 주세요 · 이 옷에 사이즈표만 들어가요",6000);return}
+  const f=$("dtChartFile");if(f)f.click()});
+/* 공유로 들어온 사진: 사이즈표를 기다리는 옷이 있으면 그 옷 사이즈표로 (새 옷 만들지 않음 · 사진 저장 안 함) */
+async function chartFromSharedShot(dataUrl){const w=chartWait();if(!w)return false;const it=ITEMS.find(x=>x.id===w.id);if(!it)return false;
+  try{openDetail(it.id)}catch(e){}await new Promise(r=>setTimeout(r,250));const st=$("dtChartSt");if(st){st.hidden=false;st.innerHTML='<span class="spin"></span>공유한 캡처에서 사이즈표 읽는 중…'}
+  let res=null;try{res=await chartFromShot(dataUrl)}catch(e){}
+  if(res&&res.chart){chartWaitEnd();it.chart=normChart(res.chart,it.c);it.chartGen=false;it.chartSrc="shot";it.upd=Date.now();dtSave(it,`캡처에서 사이즈표를 읽었어요 · ${it.chart.cols.join(" · ")}`);return true}
+  if(st)st.textContent="캡처에서 사이즈표 모양을 못 읽었어요 · 표 부분(사이즈 · 숫자 · 기호 설명)만 보이게 다시 캡처해서 공유해 주세요";else toast("캡처에서 사이즈표 모양을 못 읽었어요 · 표 부분만 다시 캡처해서 공유해 주세요",6000);
+  try{devLog({k:"fail",host:"공유 캡처 사이즈표",msg:((res&&res.r&&res.r.text)||"").slice(0,120)})}catch(_){}return true}
+window.archiveChartShared=chartFromSharedShot;
 /* 📷 캡처로 사이즈표 넣기: 캡처는 글자만 읽고 버려요(사진 저장 안 함) · 표만 다른 옷과 같은 모양으로 저장 */
 document.addEventListener("change",async e=>{if(e.target.id!=="dtChartFile")return;const f=e.target.files&&e.target.files[0];e.target.value="";if(!f)return;
   const it=ITEMS.find(x=>x.id===dtId);if(!it)return;if(!OCR){toast("캡처 글자 읽기는 폰 앱 · PC 홈페이지에서 돼요");return}
