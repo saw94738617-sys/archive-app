@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>아카이브</title>
-<script>window.ARCHIVE_VERSION="0.1.184 웹";window.ARCHIVE_WEB=true;document.documentElement.classList.add("pcmode");window.ARCHIVE_GOOGLE_CLIENT="628094550104-csrvkgbh1glas2sssvhco52g6qm3bdiq.apps.googleusercontent.com";</script>
+<script>window.ARCHIVE_VERSION="0.1.187 웹";window.ARCHIVE_WEB=true;document.documentElement.classList.add("pcmode");window.ARCHIVE_GOOGLE_CLIENT="628094550104-csrvkgbh1glas2sssvhco52g6qm3bdiq.apps.googleusercontent.com";</script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Cormorant+Garamond:ital,wght@0,500;1,500&family=Noto+Sans+KR:wght@400;500;700;900&family=Noto+Serif+KR:wght@400;600&family=IBM+Plex+Mono:wght@400;600&display=swap">
 <style>
 /* Layout: mobile-first app screen. Full-bleed moving film hero with a transparent top bar (☰ 🔍 · logo · ＋ ♡), then a Pinterest-style masonry of items. Categories live in the ☰ drawer. Single look, denim-label palette. */
@@ -1397,7 +1397,7 @@ $("fetchBtn").onclick=()=>{
     $("fLink").value="";
   },1100);
 };
-$("addLinkBtn").onclick=()=>{const v=(window.__pickUrl||(x=>x.trim()))($("addLink").value);if(!okUrl(v)){$("addLink").focus();return}addSeller(v);$("addLink").value=""};
+$("addLinkBtn").onclick=()=>{const v=(window.__pickUrl||(x=>x.trim()))($("addLink").value);if(!okUrl(v)){toast(v?"https:// 로 시작하는 판매처 링크를 넣어 주세요":"판매처 링크를 먼저 붙여넣어 주세요");$("addLink").focus();return}addSeller(v);$("addLink").value=""};
 $("sellers").addEventListener("click",e=>{
   const st=e.target.closest(".star");if(st){const i=+st.dataset.i;recSellers.forEach((s,j)=>s.star=j===i);$("fShop").value=recSellers[i].shop;renderSellers();return}
   const rm=e.target.closest("[data-rm]");if(rm){recSellers.splice(+rm.dataset.rm,1);renderSellers()}
@@ -1878,7 +1878,7 @@ function renderBR(){
 $("brBody").addEventListener("click",e=>{
   const t=e.target.closest(".brtabs button");if(t){BR.tab=t.dataset.t;saveBR();renderBR();return}
   const list=BR.tab==="brand"?BR.brands:BR.shops;
-  if(e.target.closest("#brAdd")){const n=$("brNewName").value.trim(),u=$("brNewUrl").value.trim();if(!n){$("brNewName").focus();return}
+  if(e.target.closest("#brAdd")){const n=$("brNewName").value.trim(),u=$("brNewUrl").value.trim();if(!n){toast(BR.tab==="brand"?"브랜드 이름을 먼저 적어 주세요":"편집샵 이름을 먼저 적어 주세요");$("brNewName").focus();return}
     if(u&&!/^https?:\/\/\S+\.\S+/.test(u)){toast("링크는 https:// 로 시작하게 넣어주세요");return}
     const o={id:(BR.tab==="brand"?"b":"s")+Date.now().toString(36),name:n,sub:"",links:u?[{label:BR.tab==="brand"?"공식몰":"홈페이지",url:u}]:[]};o[BR.tab==="brand"?"shops":"brands"]=[];
     list.push(o);saveBR();renderBR();toast(n+" 추가했어요");return}
