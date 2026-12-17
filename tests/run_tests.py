@@ -3,7 +3,7 @@
 실행: python tests/run_tests.py   (playwright 필요: pip install playwright && python -m playwright install chromium)
 쇼핑몰에 실제로 접속하지 않아요. 페이지 모양을 본뜬 가짜 페이지(window.__testPages)로만 확인해요.
 """
-import json, pathlib, sys
+import json, os, pathlib, sys
 from playwright.sync_api import sync_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -347,6 +347,11 @@ def run():
             localStorage.setItem('archive-chartwait',JSON.stringify({id:'shr',until:Date.now()-1}));const late=await window.archiveChartShared('data:image/jpeg;base64,AAAA');
             return [none,ok,ITEMS.length===n,!!(it.chart&&it.chart.rows.some(r=>r[0]==='어깨')),!!it.chartImg,localStorage.getItem('archive-chartwait')===null||late===false,late]}""", words(lw))
         check("공식몰 캡처 공유 → 기다리던 옷에 사이즈표만(새 옷 · 사진 없음) · 기다림 없거나 15분 지나면 원래대로", shr, [False, True, True, True, False, True, False])
+        tall = json.load(open(os.path.join(os.path.dirname(__file__), "shot_tall_page.json"), encoding="utf-8"))
+        tl = pg.evaluate("""async(W)=>{window.__W=W;ITEMS.push({id:'tall',kind:'wish',c:'outer',name:'T',sellers:[]});openDetail('tall');
+            await window.archiveShot.from('data:image/jpeg;base64,AAAA');const c=ITEMS.find(x=>x.id==='tall').chart||{cols:[],rows:[]};
+            return [c.cols.join(','),c.rows.length,(c.rows.find(r=>r[0]==='소매 부리')||[]).slice(1).join(','),(c.rows.find(r=>r[0]==='총장')||[]).slice(1).join(',')]}""", [dict(t=t, x=x, y=y, w=w, h=h) for t, x, y, w, h in tall])
+        check("긴 화면 캡처(위에 버튼 · 메뉴가 많고 표가 아래) · 줄바꿈된 기호 설명도 읽기", tl, ["L,XL", 7, "32,33", "96,97"])
         lgc = pg.evaluate("""()=>{const L=window.archiveLegendChart,t='A 어깨 / B 가슴 / C 소매 / D 총장';
             const tr=L({cols:['A','B','C','D'],rows:[['S','40','50','60','70'],['M','41','52','61','72']]},t);
             const sm=L({cols:['A','B'],rows:[['S','1','2'],['M','3','4'],['L','5','6']]},'S 어깨 / M 가슴');
