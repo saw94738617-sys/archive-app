@@ -37,14 +37,17 @@ function packItem(it){const o=JSON.parse(JSON.stringify(it,(k,v)=>k==="photo"||k
   PF.forEach(f=>{if(it[f])o[f]=toRef(it[f])});if(Array.isArray(it.photos))o.photos=it.photos.map(toRef);return o}
 let saving=null,again=false;
 async function persist(){if(!db)return;if(saving){again=true;return saving}
-  saving=(async()=>{try{
+  /* 먼저 한 박자 쉬어요: 저장이 바로 실패하면 'saving' 표시가 영영 안 지워져서 그 뒤 저장이 모두 멈췄어요 */
+  saving=(async()=>{await null;try{
     const t=tx(["items","photos"],"readwrite"),IS=t.objectStore("items"),PS=t.objectStore("photos");
-    const ids=new Set();
-    for(const it of ITEMS){ids.add(it.id);const o=packItem(it);const j=JSON.stringify(o);if(savedJson.get(it.id)!==j){IS.put(o);savedJson.set(it.id,j)}
+    /* '저장됨' 표시는 저장이 실제로 끝난 뒤에만 남겨요 (저장 공간이 꽉 차서 실패하면 다음에 다시 저장) */
+    const ids=new Set(),doneJ=[],doneK=new Set(),gone=[];
+    for(const it of ITEMS){ids.add(it.id);const o=packItem(it);const j=JSON.stringify(o);if(savedJson.get(it.id)!==j){IS.put(o);doneJ.push([it.id,j])}
       const urls=[...PF.map(f=>it[f]),...(it.photos||[])].filter(u=>typeof u==="string"&&u.startsWith("data:"));
-      for(const u of urls){const k=photoKey.get(u)||hashStr(u);photoKey.set(u,k);if(!knownPhotos.has(k)){PS.put(u,k);knownPhotos.add(k)}}}
-    for(const id of [...savedJson.keys()])if(!ids.has(id)){IS.delete(id);savedJson.delete(id)}
+      for(const u of urls){const k=photoKey.get(u)||hashStr(u);photoKey.set(u,k);if(!knownPhotos.has(k)&&!doneK.has(k)){PS.put(u,k);doneK.add(k)}}}
+    for(const id of [...savedJson.keys()])if(!ids.has(id)){IS.delete(id);gone.push(id)}
     await new Promise((ok,no)=>{t.oncomplete=ok;t.onerror=()=>no(t.error);t.onabort=()=>no(t.error)});
+    doneJ.forEach(([id,j])=>savedJson.set(id,j));doneK.forEach(k=>knownPhotos.add(k));gone.forEach(id=>savedJson.delete(id));
   }catch(e){console.warn("save failed",e);if(typeof toast==="function")toast("저장 중 문제가 생겼어요 · 저장 공간을 확인해 주세요")}
   finally{saving=null;if(again){again=false;persist()}}})();return saving}
 let tmr=0;function persistSoon(){clearTimeout(tmr);tmr=setTimeout(persist,250)}
@@ -1454,7 +1457,8 @@ async function resolvePhotos(remote,interactive){let got=0,miss=0,fixed=0;const 
 /* 드라이브의 안 쓰는 사진 파일 정리 (배경을 다시 만들거나 사진을 바꾸면 예전 파일이 남아요)
    폰에서만 · 하루 한 번 · 만든 지 3일 넘었고 어떤 기록도 안 쓰는 파일만 · 한 번에 최대 60개 */
 function usedPhotoKeys(){const used=new Set();for(const it of ITEMS)for(const [,,v] of refsIn(it)){if(v.startsWith("idb:"))used.add(v.slice(4));else if(v.startsWith("data:"))used.add(photoKey.get(v)||hashStr(v))}return used}
-async function cleanupDrivePhotos(){if(!NATIVE||!G.on)return 0;let last=0;try{last=+localStorage.getItem("archive-photo-gc")||0}catch(e){}if(Date.now()-last<864e5)return 0;
+let syncOkRun=false; /* 이번 실행에서 동기화가 한 번이라도 끝까지 성공했나 */
+async function cleanupDrivePhotos(){if(!NATIVE||!G.on||!syncOkRun)return 0;let last=0;try{last=+localStorage.getItem("archive-photo-gc")||0}catch(e){}if(Date.now()-last<864e5)return 0;
   try{localStorage.setItem("archive-photo-gc",String(Date.now()))}catch(e){}
   const used=usedPhotoKeys();if(!used.size)return 0;let del=0,tok="";const old=Date.now()-3*864e5;
   for(let pg=0;pg<20&&del<60;pg++){const q=encodeURIComponent(`name contains '${PHOTO_PREFIX}'`);
@@ -1463,7 +1467,6 @@ async function cleanupDrivePhotos(){if(!NATIVE||!G.on)return 0;let last=0;try{la
       try{await drive(`drive/v3/files/${f.id}`,{method:"DELETE"},false);del++}catch(e){}if(del>=60)break}
     if(!j.nextPageToken)break;tok=j.nextPageToken}
   if(del)devLog({k:"ok",host:"동기화",msg:`안 쓰는 사진 파일 ${del}개 정리`});return del}
-setTimeout(()=>{cleanupDrivePhotos().catch(()=>{})},90000);
 async function uploadPhotos(remote,interactive){let up=0;const seen=new Set();
   for(const it of ITEMS)for(const [,,v0] of refsIn(it)){let v=v0;
     if(v.startsWith("idb:")){const k0=v.slice(4);if(remote.has(k0)||seen.has(k0))continue;const d=await getOne("photos",k0).catch(()=>null);if(!d||!d.startsWith("data:"))continue;v=d;photoKey.set(d,k0)}
@@ -1491,6 +1494,8 @@ syncNow=async function(interactive){if(syncing)return syncing;syncing=(async()=>
     let uj={};try{uj=await u.json()}catch(e){}G.syncMod=uj.modifiedTime||"";G.lastHash=h}
   else G.syncMod=f.modifiedTime;
   G.last=stamp();G.need=false;G.err="";saveG();
+  /* 이번 실행에서 다른 기기 기록을 다 받은 뒤에만 드라이브의 안 쓰는 사진을 정리해요 */
+  if(!syncOkRun){syncOkRun=true;setTimeout(()=>{cleanupDrivePhotos().catch(()=>{})},5000)}
   devLog({k:"ok",host:"동기화",msg:`옷 ${ITEMS.length}개 · 목록 ${Math.round(json.length/1024)}KB · 사진 올림 ${up} · 받음 +${res.added} ~${res.changed} -${res.removed}`});
   if(res.added||res.changed||res.removed)toast(`다른 폰 기록을 합쳤어요 · ${[res.added&&`새 옷 ${res.added}`,res.changed&&`바뀐 옷 ${res.changed}`,res.removed&&`지운 옷 ${res.removed}`].filter(Boolean).join(" · ")}`);
   if(res.prefs)toast("다른 폰에서 바꾼 설정은 앱을 다시 열면 적용돼요");
