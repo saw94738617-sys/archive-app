@@ -153,7 +153,7 @@ function meta(doc,...names){for(const n of names){const el=doc.querySelector(`me
 /* 글자 기호 표: 'SIZE | A | B | C …' 칸 + 'A 어깨 / B 가슴 둘레 / C 밑단 …' 안내 → 기호를 치수 이름으로 바꿔 읽어요
    (A부터 이어진 기호 3개 이상 · 그중 2개 이상이 치수 이름일 때만 · S · M · L · F는 사이즈와 헷갈려서 안 바꿔요) */
 function legendFromText(text){const LBN=/(총장|기장|어깨|가슴|소매|화장|허리|엉덩이|힙|허벅지|밑위|밑단|인심|길이|너비|폭|높이|둘레|width|length|chest|shoulder|sleeve|waist|hip|thigh|rise|hem|inseam)/i;
-  const map={};for(const ln of String(text||"").split("\n"))for(const pt of ln.split(/\s*[\/|,·]\s*|\s{2,}/)){const m=pt.trim().match(/^([A-Z])\s*[.:)\-]?\s+([^\d\/|,]{1,12})$/);
+  const map={};/* 줄바꿈으로 잘린 이름 붙이기("F 소매 부" + "리 / G 총장") */text=String(text||"").replace(/([가-힣])[ \t]*\n[ \t]*([가-힣]{1,3})[ \t]*\//g,"$1$2 /");for(const ln of String(text||"").split("\n"))for(const pt of ln.split(/\s*[\/|,·]\s*|\s{2,}/)){const m=pt.trim().match(/^([A-Z])\s*[.:)\-]?\s+([^\d\/|,]{1,12})$/);
     if(m&&!map[m[1]]&&LBN.test(m[2]))map[m[1]]=m[2].replace(/\s+/g," ").trim()}
   let n=0;while(map[String.fromCharCode(65+n)])n++;if(n<3)return null;const out={};for(let i=0;i<n;i++){const k=String.fromCharCode(65+i);out[k]=map[k]}return out}
 /* S · M · L · F는 사이즈와 헷갈려서, 같은 표의 줄 이름 자리에 기호가 3개 이상 있을 때 그 줄 이름 자리에서만 바꿔요 */
@@ -1661,9 +1661,12 @@ document.addEventListener("change",e=>{if(e.target.id!=="shotSrc")return;const a
   if(app&&app.brand&&!$("fBrand").value)$("fBrand").value=app.brand;toast(app?`${app.name} 검색 링크를 남겼어요`:"검색 링크를 뺐어요")});
 /* 캡처가 사이즈표면: 지금 열린 옷(기록 화면 · 상세 화면)의 사이즈표를 채워요 */
 const LB_SHOT=/(총장|기장|어깨|가슴|소매|화장|허리|엉덩이|힙|허벅지|밑위|밑단|발볼|발길이|굽|length|chest|shoulder|sleeve|waist|hip|thigh|rise|hem|inseam|着丈|肩幅|身幅|袖丈)/i;
+/* 캡처 표 뒤에 붙은 설명 줄(숫자가 칸 수보다 적은 줄) 빼기 */
+function shotRowsClean(c){if(!c||!c.cols||c.cols.length<2)return c;const num=t=>/^\d+(\.\d+)?$/.test(String(t||"").trim());
+  const rows=c.rows.filter(r=>!num(r[0])&&String(r[0]||"").length<=16&&r.slice(1).filter(num).length>=c.cols.length);return rows.length?{...c,rows}:c}
 async function chartFromShot(dataUrl){const st=OCR?await OCR.read({data:dataUrl}):null;if(!st)return null;
   const text=(st.text||"")+" "+(st.words||[]).map(w=>w.t).join(" ");const labs=(text.match(new RegExp(LB_SHOT.source,"gi"))||[]).length;
-  if(labs<2)return {r:st};let c=chartFromRows(wordsToRows(st.words));try{c=legendChart(c,ocrLines(st))}catch(e){}return {r:st,chart:c&&c.rows.length&&c.cols.length?c:null}}
+  if(labs<2)return {r:st};let c=chartFromRows(wordsToRows(st.words));c=shotRowsClean(c);try{c=legendChart(c,ocrLines(st))}catch(e){}return {r:st,chart:c&&c.rows.length&&c.cols.length?c:null}}
 async function fromShot(dataUrl){
   if(OCR){const dtOpen=typeof dt!=="undefined"&&dt.classList.contains("on");const recOpen=rec.classList.contains("on");
     if(dtOpen||recOpen){let res=null;try{res=await chartFromShot(dataUrl)}catch(e){}
@@ -1903,7 +1906,11 @@ function wordsToRows(words){const W=(words||[]).map(w=>({t:(()=>{const f=fixSize
   return rows.map(r=>{r.ws.sort((a,b)=>a.x-b.x);const cells=[];let cur=null;
     for(const w of r.ws){const isNum=/^[\d.,]+$/.test(w.t);if(cur&&!isNum&&!cur.num&&w.x-(cur.x+cur.w)<mh*0.9){cur.t+=" "+w.t;cur.w=w.x+w.w-cur.x}else{cur={t:w.t,x:w.x,w:w.w,num:isNum};cells.push(cur)}}
     return cells.map(c=>c.t.replace(/^[|:·]+|[|:·]+$/g,"").trim()).filter(Boolean)})}
-function chartFromRows(rows){for(let k=0;k<Math.min(6,rows.length-1);k++){const c=chartFromRows0(rows.slice(k));if(c&&c.rows.length&&c.cols.length)return c}return null}
+function chartFromRows(rows){for(let k=0;k<Math.min(6,rows.length-1);k++){const c=chartFromRows0(rows.slice(k));if(c&&c.rows.length&&c.cols.length)return c}
+  /* 캡처 위쪽에 버튼 · 메뉴가 많아 표가 아래에서 시작하면: 사이즈 머리줄(SIZE · 사이즈 · S/M/L…)처럼 보이는 줄부터 다시 찾기 */
+  const SZ=/^(xxs|xs|s|m|l|xl|xxl|xxxl|[2-4]xl|free|f|os|one\s*size|[0-9]{1,3}(\.5)?|[0-9]{2,3}\/[0-9]{2,3})$/i;
+  for(let k=6;k<rows.length-1;k++){const r=rows[k]||[];const head=/^(size|사이즈|치수|cm)$/i.test(String(r[0]||"").trim());const nsz=r.filter(t=>SZ.test(String(t).trim())).length;
+    if(!(head&&nsz>=1)&&nsz<2)continue;const c=chartFromRows0(rows.slice(k));if(c&&c.rows.length&&c.cols.length)return c}return null}
 function chartFromRows0(rows){if(rows.length<2)return null;const esc=t=>String(t).replace(/[&<>]/g,"");
   const html="<table>"+rows.map(r=>"<tr>"+r.map(c=>"<td>"+esc(c)+"</td>").join("")+"</tr>").join("")+"</table>";
   try{return findChart(new DOMParser().parseFromString(html,"text/html"))}catch(e){return null}}
