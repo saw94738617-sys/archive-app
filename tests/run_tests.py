@@ -199,6 +199,20 @@ def run():
           window.archiveSync.mergeRemote({app:'archive',items:[{id:'f2',kind:'wish',c:'top',name:'new',upd:150}],dels:{}});r.push(ITEMS.find(i=>i.id==='f2').name);
           ITEMS.length=0;keep.forEach(i=>ITEMS.push(i));return r}""")
         check("동기화 칸별 합치기: 폰 메모 + PC 가격 둘 다 살아남음 · 칸 시각 없으면 예전처럼", fm, ["폰 메모", "₩2,000", 300, "폰 메모/₩2,000", "new"])
+        # 저장 공간이 꽉 차서 저장이 실패하면, 다음 저장 때 그 옷 · 사진을 다시 저장해야 해요
+        sv = pg.evaluate("""async()=>{for(let i=0;i<40&&!window.__archLoaded;i++)await new Promise(r=>setTimeout(r,100));
+          const wait=ms=>new Promise(r=>setTimeout(r,ms));const drain=async()=>{for(let i=0;i<3;i++){await window.archivePersist();await wait(150)}};await drain();
+          const it={id:'qx1',kind:'wish',c:'top',name:'저장 실패 시험',photo:'data:image/png;base64,QUOTA1'};ITEMS.push(it);
+          const P=IDBObjectStore.prototype,put=P.put;P.put=function(){const r=put.apply(this,arguments);try{this.transaction.abort()}catch(e){}return r};
+          await drain();P.put=put;await drain();
+          const d=await new Promise((ok,no)=>{const q=indexedDB.open('archive');q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
+          const get=(st,k)=>new Promise(ok=>{const g=d.transaction(st).objectStore(st).get(k);g.onsuccess=()=>ok(g.result);g.onerror=()=>ok(null)});
+          const row=await get('items','qx1');const ph=row&&row.photo&&row.photo.startsWith('idb:')?await get('photos',row.photo.slice(4)):null;d.close();
+          ITEMS.splice(ITEMS.indexOf(it),1);await window.archivePersist();return [!!row,ph==='data:image/png;base64,QUOTA1']}""")
+        check("저장 실패(저장 공간 꽉 참) 뒤 다음 저장 때 옷 · 사진을 다시 저장", sv, [True, True])
+        src = (ROOT/"www"/"real.js").read_text(encoding="utf-8")
+        check("드라이브 사진 정리는 이번 실행에서 동기화가 성공한 뒤에만",
+              ["!syncOkRun)return 0" in src, "setTimeout(()=>{cleanupDrivePhotos().catch(()=>{})},90000)" not in src], [True, True])
         cut = pg.evaluate("""async()=>{const mk=(noisy)=>{const c=document.createElement('canvas');c.width=300;c.height=400;const x=c.getContext('2d');x.fillStyle='#f2f2f0';x.fillRect(0,0,300,400);
             if(noisy)for(let i=0;i<4000;i++){x.fillStyle=`hsl(${Math.random()*360},60%,50%)`;x.fillRect(Math.random()*300,Math.random()*400,6,6)}
             x.fillStyle='#3a2f25';x.fillRect(80,90,140,220);return c.toDataURL()};
