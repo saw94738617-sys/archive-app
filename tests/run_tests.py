@@ -581,7 +581,10 @@ def run():
         pg = b.new_page()
         pg.on("pageerror", lambda e: errs.append(str(e)))
         pg.goto(INDEX); pg.wait_for_timeout(800)
-        pn = pg.evaluate("""()=>{const N=JSON.parse(%s);const h=notesHTML(N);return [!!document.getElementById('openNotes'),h.includes('다음 업데이트 예정'),h.includes('v0.1.161'),(h.match(/<li>/g)||[]).length>10]}""" % json.dumps((ROOT/"www"/"patchnotes.json").read_text(encoding="utf-8")))
+        # 배포 직후엔 실제 파일의 'next'가 비어 있어요 → 예정 항목 하나를 넣은 사본으로 확인
+        pnj = json.loads((ROOT/"www"/"patchnotes.json").read_text(encoding="utf-8"))
+        pnj["next"] = ["시험용 예정 항목"]
+        pn = pg.evaluate("""()=>{const N=JSON.parse(%s);const h=notesHTML(N);return [!!document.getElementById('openNotes'),h.includes('다음 업데이트 예정'),h.includes('v0.1.161'),(h.match(/<li>/g)||[]).length>10]}""" % json.dumps(json.dumps(pnj, ensure_ascii=False)))
         check("MORE 패치노트: 메뉴 · 예정 · 버전별 목록", pn, [True, True, True, True])
         pg.close()
 
