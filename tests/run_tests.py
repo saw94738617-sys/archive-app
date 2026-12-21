@@ -211,6 +211,11 @@ def run():
           ITEMS.splice(ITEMS.indexOf(it),1);await window.archivePersist();return [!!row,ph==='data:image/png;base64,QUOTA1']}""")
         check("저장 실패(저장 공간 꽉 참) 뒤 다음 저장 때 옷 · 사진을 다시 저장", sv, [True, True])
         src = (ROOT/"www"/"real.js").read_text(encoding="utf-8")
+        js = pg.evaluate("""()=>{const f=window.archiveJsStr;window.__pwn=0;const a=f('{\\\\"S\\\\":\\\\"\\\\uD488\\\\uC808\\\\"}');const b=f("x\\\\');window.__pwn=1;//");return [JSON.parse(a).S,b,window.__pwn]}""")
+        check("쇼핑몰 페이지 속 글자는 코드로 실행하지 않고 글자로만 풀기", [js, "new Function" in src], [["품절", "x');window.__pwn=1;//", 0], False])
+        ih = (ROOT/"www"/"index.html").read_text(encoding="utf-8")
+        check("색상 값은 안전 처리해서 화면에 넣기", ["${it.color}" in ih, "${escH(it.color)}" in ih], [False, True])
+        check("동기화: 받은 뒤 다른 기기가 그새 올렸으면 한 번 더 받아 합친 뒤 올림", "f2.modifiedTime!==f.modifiedTime" in src, True)
         check("드라이브 사진 정리는 이번 실행에서 동기화가 성공한 뒤에만",
               ["!syncOkRun)return 0" in src, "setTimeout(()=>{cleanupDrivePhotos().catch(()=>{})},90000)" not in src], [True, True])
         cut = pg.evaluate("""async()=>{const mk=(noisy)=>{const c=document.createElement('canvas');c.width=300;c.height=400;const x=c.getContext('2d');x.fillStyle='#f2f2f0';x.fillRect(0,0,300,400);
