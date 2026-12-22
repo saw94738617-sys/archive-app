@@ -312,8 +312,11 @@ const OPT_SZ=/^(XX?S|XX?L|XXXL|[SML]|FREE|F|ONE ?SIZE|\d{2,3}(\.5)?|\d{1,2}(\.5)
 function splitOpt(val){const v=clean(String(val||"")).replace(/(\d{1,2})\s*1\/2/g,"$1.5");const parts=v.split(/\s*[-/,]\s*/).map(clean).filter(Boolean).filter(x=>!OPT_NOTE.test(x));
   if(!parts.length)return null;let si=parts.findIndex(x=>OPT_SZ.test(x));if(si<0)si=parts.length-1;
   return {size:sizeKey(parts[si]),color:parts.filter((_,i)=>i!==si).join(" ")}}
+/* 페이지 속 '...' 글자를 코드로 실행하지 않고 글자로만 풀어요 (\' \" \\ \n \uXXXX \xXX) */
+function jsStrLit(t){return String(t).replace(/\\(u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|[\s\S])/g,(_,e)=>e.length>1?String.fromCharCode(parseInt(e.slice(1),16)):({n:"\n",t:"\t",r:"\r",b:"\b",f:"\f",v:"\v","0":"\0"}[e]??e))}
+window.archiveJsStr=jsStrLit;
 function cafe24By(html){const m=html.match(/option_stock_data\s*=\s*'((?:[^'\\]|\\.)*)'/);if(!m)return null;
-  try{const j=JSON.parse((new Function("return '"+m[1]+"'"))());const by={};
+  try{const j=JSON.parse(jsStrLit(m[1]));const by={};
     Object.values(j).forEach(o=>{const sp=splitOpt(o.option_value_orginal||o.option_value||o.option_name||"");if(!sp||!sp.color)return;
       const k=sp.size;const col=sp.color;
       const selling=(o.is_selling||"T")==="T"&&(o.is_display||"T")!=="F";const useSt=o.use_stock===true||o.use_stock==="T";const n=+o.stock_number;
@@ -337,7 +340,7 @@ function isOfficialSeller(it,s){if(!it||!s||!s.url)return false;if(s.official)re
   if(names.includes(brKey(s.shop||"")))return true;const hb=host.split(".")[0].replace(/[^a-z0-9]/g,"");return b.length>=3&&/^[a-z0-9]+$/.test(b)&&(hb===b||hb===b+"official"||hb==="the"+b)}
 window.archiveIsOfficial=isOfficialSeller;window.archiveRefresh=(it,q)=>refreshItem(it,q);window.__robotsOk=(t,p)=>{const r={dis:[],allow:[]};let on=false;for(const raw of t.split(/\n/)){const m=raw.replace(/#.*/,"").trim().match(/^([A-Za-z-]+)\s*:\s*(.*)$/);if(!m)continue;const k=m[1].toLowerCase(),v=m[2].trim();if(k==="user-agent"){on=v==="*"||/^archiveapp/i.test(v);continue}if(!on)continue;if(k==="disallow"&&v)r.dis.push(v);if(k==="allow"&&v)r.allow.push(v)}return robotsOk(r,p)};
 function cafe24Stock(html){const m=html.match(/option_stock_data\s*=\s*'((?:[^'\\]|\\.)*)'/);if(!m)return null;
-  try{const lit=(new Function("return '"+m[1]+"'"))();const j=JSON.parse(lit);const st={};Object.values(j).forEach(o=>{const sp=splitOpt(o.option_value_orginal||o.option_value||o.option_name||"");if(!sp)return;const k=sp.size;
+  try{const lit=jsStrLit(m[1]);const j=JSON.parse(lit);const st={};Object.values(j).forEach(o=>{const sp=splitOpt(o.option_value_orginal||o.option_value||o.option_name||"");if(!sp)return;const k=sp.size;
       const selling=(o.is_selling||"T")==="T"&&(o.is_display||"T")!=="F";const useSt=o.use_stock===true||o.use_stock==="T";const n=+o.stock_number;
       const noAuto=o.is_auto_soldout==="F"||o.use_soldout==="F";const unknownN=o.stock_number==null||o.stock_number==="";
       const v=!selling?"out":(!useSt||noAuto||unknownN)?"in":(n>0?"in":"out");st[k]=st[k]==="in"?"in":v});
@@ -1487,6 +1490,9 @@ syncNow=async function(interactive){if(syncing)return syncing;syncing=(async()=>
   inBk=true;try{await persistAll()}finally{inBk=false}
   if(!remote)remote=await listPhotos(interactive);
   const up=await uploadPhotos(remote,interactive);
+  /* 받은 뒤 그새 다른 기기가 올렸으면 한 번 더 받아 합친 뒤 올려요 (두 기기가 동시에 동기화해도 서로 덮어쓰지 않게) */
+  if(f){try{const f2=await findBackup(interactive);if(f2&&f2.modifiedTime!==f.modifiedTime){const r2=await drive(`drive/v3/files/${f2.id}?alt=media`,{},interactive);let R2=null;try{R2=await r2.json()}catch(e){}
+    if(R2){const m2=mergeRemote(R2);res.added+=m2.added;res.changed+=m2.changed;res.removed+=m2.removed;if((m2.added||m2.changed||m2.removed)&&typeof renderPins==="function")renderPins()}f=f2}}catch(e){}}
   const json=buildSync();const h=hashStr(json);
   if(h!==G.lastHash||!f||up){
     if(!f){const r=await drive("drive/v3/files?fields=id",{method:"POST",headers:{"Content-Type":"application/json"},data:{name:BKNAME,parents:["appDataFolder"],mimeType:"application/json"}},interactive);f=await r.json();if(!f||!f.id)throw new Error("드라이브에 파일을 만들지 못했어요")}
