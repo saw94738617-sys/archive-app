@@ -59,7 +59,7 @@ async function persist(){if(!loaded){if(loadBad&&typeof toast==="function")toast
     if(e&&e.name==="InvalidStateError"&&!reopened){reopened=1;db=null;again=true}
     else if(typeof toast==="function")toast("저장 중 문제가 생겼어요 · 저장 공간을 확인해 주세요")}
   finally{saving=null;if(again){again=false;persist()}}})();return saving}
-let tmr=0;function persistSoon(){clearTimeout(tmr);tmr=setTimeout(persist,250)}
+let tmr=0;
 window.archivePersist=persist;
 
 async function cleanupPhotos(){try{const keys=await getKeys("photos");
@@ -2310,7 +2310,6 @@ document.addEventListener("click",e=>{if(!e.target.closest("#offGo"))return;cons
   toOfficial(nm,`${br}${(en||alias)&&(en||alias)!==br?"("+(en||alias)+")":(en?"":"")} ${nm}`,{ko:br,en:en||alias||"",name:nm})});
 /* 갖고 싶은 순위: 기본 1~3순위, ＋로 칸을 늘려요 (최대 10) */
 function prioMaxSet(){return Math.min(10,Math.max(3,+(localStorage.getItem("archive-prio-max")||3)))}
-function prioMax(){let m=prioMaxSet();ITEMS.forEach(x=>{if(x.kind==="wish"){const n=prioNum(x.priority);if(n>m)m=n}});return Math.min(10,m)}
 function prioList(sel){const m=Math.max(prioMaxSet(),sel||0);return Array.from({length:m},(_,i)=>i+1)}
 function setPrioMax(n){localStorage.setItem("archive-prio-max",String(Math.min(10,Math.max(3,n))))}
 function renderFormPrio(sel){const box=$("fPrio");if(!box)return;const cur=sel||+((box.querySelector("[aria-pressed=true]")||{dataset:{p:0}}).dataset.p)||3;

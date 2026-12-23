@@ -870,6 +870,30 @@ def run():
         check("가이드 7쪽", pg.evaluate("document.querySelectorAll('#gd .gdp').length"), 7)
         pg.close()
 
+        # 글꼴 서버가 대답하지 않아도 앱이 바로 켜지고 · 옷이 많아도 목록이 빨리 그려지게
+        pg = b.new_page(); held = []
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.route("https://fonts.googleapis.com/**", lambda r: held.append(r))
+        pg.goto(INDEX, wait_until="commit")
+        try:
+            pg.wait_for_function("window.__archLoaded===true", timeout=15000); ready = True
+        except Exception:
+            ready = False
+        FONT_CSS = "[...document.querySelectorAll('link[rel=stylesheet][href^=http]')].map(x=>x.media)"
+        late = pg.evaluate(FONT_CSS); asked = len(held)
+        for r in held: r.fulfill(status=200, content_type="text/css", body="/* 늦게 온 글꼴 */")
+        pg.wait_for_function("window.__archLoaded===true", timeout=15000); pg.wait_for_timeout(300)
+        check("글꼴이 안 와도 앱이 먼저 켜지고, 글꼴은 도착하면 적용", [ready, asked, late, pg.evaluate(FONT_CSS)], [True, 1, ["print"], ["all"]])
+        sh = pg.evaluate("""async()=>{const keep=ITEMS.slice();ITEMS.length=0;const pic=(c,t)=>{const k=document.createElement('canvas');k.width=40;k.height=50;const g=k.getContext('2d');g.fillStyle=c;g.fillRect(0,0,40,50);return k.toDataURL(t,.9)};
+          const src=id=>document.querySelector('#masonry .pin[data-id="'+id+'"] img').getAttribute('src');const open=u=>new Promise(r=>{const i=new Image();i.onload=()=>r(i.naturalWidth);i.onerror=()=>r(0);i.src=u});
+          const A=pic('#ff7fb2','image/png'),B=pic('#3c5582','image/jpeg');ITEMS.push({id:'sh1',kind:'arc',c:'top',name:'사진 옷',photo:A},{id:'sh2',kind:'arc',c:'top',name:'주소 옷',photo:'https://x.test/a.jpg'});
+          renderPins();const a1=src('sh1'),w1=await open(a1);renderPins();const same=src('sh1')===a1;const kept=ITEMS[0].photo===A;
+          ITEMS[0].photo=B;renderPins();const a2=src('sh1');const r=[a1.slice(0,5),w1,same,kept,a2!==a1,await open(a2),await open(a1),src('sh2')];
+          const big=pinHTML({id:'big',kind:'arc',c:'top',name:'큰 사진 옷',photo:'data:image/png;base64,'+'A'.repeat(400000)}).length<3000;ITEMS.length=0;renderPins();r.push(big,typeof shortMap==='object'?shortMap.size:-1);
+          keep.forEach(x=>ITEMS.push(x));renderPins();return r}""")
+        check("목록에는 짧은 사진 주소만: 사진은 그대로 보이고 · 저장된 사진은 안 바뀌고 · 바꾼 사진의 옛 주소는 치움", sh, ["blob:", 40, True, True, True, 40, 0, "https://x.test/a.jpg", True, 0])
+        pg.close()
+
         check("화면 스크립트 오류 없음", errs, [])
         b.close()
 
