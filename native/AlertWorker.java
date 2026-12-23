@@ -15,9 +15,6 @@ import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
 import androidx.work.Worker;
 import androidx.work.WorkerParameters;
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
-import java.net.HttpURLConnection;
 import java.net.URL;
 import java.text.NumberFormat;
 import java.util.ArrayList;
@@ -34,7 +31,7 @@ import org.json.JSONObject;
 /**
  * 재입고 · 가격 알림을 앱이 꺼져 있어도 확인해요.
  * 앱이 넘겨준 '알림 켠 위시 옷'의 판매처 페이지만, 몇 시간에 한 번 읽어요.
- * (약관에서 자동 수집을 금지한 쇼핑몰은 앱이 처음부터 넘겨주지 않아요)
+ * 약관에서 자동 수집을 금지한 쇼핑몰은 앱이 처음부터 넘겨주지 않고, robots.txt · 쉬는 시간 등은 여기서도 지켜요 (ShopRules)
  */
 public class AlertWorker extends Worker {
     static final String PREF = "archive_watch";
@@ -59,11 +56,19 @@ public class AlertWorker extends Worker {
         Context ctx = getApplicationContext();
         SharedPreferences sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE);
         try {
-            JSONArray items = new JSONArray(sp.getString("items", "[]"));
+            String had = sp.getString("items", "[]");
+            JSONArray items = new JSONArray(had);
             if (items.length() == 0) { mark(sp, "알림 켠 옷이 없어요"); return Result.success(); }
-            JSONArray updates = new JSONArray(sp.getString("updates", "[]"));
-            int checked = 0, sent = 0;
-            for (int i = 0; i < items.length() && checked < 30; i++) {
+            JSONArray news = new JSONArray();
+            ShopRules web = new ShopRules(UA, new ShopRules.Memory() {
+                public long until(String host) { return sp.getLong("rest " + host, 0); }
+                public void rest(String host, long until) { sp.edit().putLong("rest " + host, until).apply(); }
+            });
+            // 한 번에 30곳 · 8분까지만 → 남은 옷은 다음 차례에 이어서 봐요 (늘 앞쪽 옷만 보지 않게)
+            int checked = 0, sent = 0, failed = 0, from = sp.getInt("next", 0) % items.length(), i = from;
+            long stop = System.currentTimeMillis() + 8 * 60_000L;
+            for (int n = 0; n < items.length() && checked < 30 && System.currentTimeMillis() < stop; n++) {
+                i = (from + n) % items.length();
                 JSONObject it = items.getJSONObject(i);
                 JSONArray sellers = it.optJSONArray("sellers");
                 if (sellers == null) continue;
@@ -74,19 +79,19 @@ public class AlertWorker extends Worker {
                     if (!url.startsWith("http")) continue;
                     checked++;
                     Read r;
-                    try { r = read(url, it.optString("color", "")); } catch (Exception e) { continue; }
+                    try { r = read(web, url, it.optString("color", "")); } catch (Exception e) { failed++; continue; }
                     JSONObject before = s.optJSONObject("stock");
                     String priceStr = r.price != null ? fmtPrice(r.price, r.currency) : "";
-                    long np = priceNum(priceStr), bp = priceNum(s.optString("price", ""));
+                    String was = s.optString("price", "");
                     // 재입고: 내 사이즈가 전에는 없었는데 지금 있음
                     if (it.optBoolean("restock") && !my.isEmpty() && r.stock.containsKey(my) && "in".equals(r.stock.get(my))
                             && before != null && before.has(my) && !"in".equals(before.optString(my))) {
                         if (notify(ctx, it.optString("id"), my + " 재입고", it.optString("title") + " · " + s.optString("shop") + " " + priceStr)) sent++;
                     }
                     // 가격 인하
-                    long target = it.optLong("target", 0);
-                    if (it.optBoolean("price") && np > 0 && bp > 0 && np < bp && (target <= 0 || np <= target)) {
-                        if (notify(ctx, it.optString("id"), "가격 내려감", it.optString("title") + " · " + s.optString("price") + " → " + priceStr)) sent++;
+                    // 목표 가격은 앱이 그 판매처의 통화로 바꿔서 넘겨줘요
+                    if (it.optBoolean("price") && ShopRules.priceDrop(was, priceStr, s.optDouble("target", it.optDouble("target", 0)))) {
+                        if (notify(ctx, it.optString("id"), "가격 내려감", it.optString("title") + " · " + was + " → " + priceStr)) sent++;
                     }
                     // 다음 비교를 위해 저장 + 앱이 열리면 반영할 수 있게 기록
                     JSONObject ns = new JSONObject();
@@ -98,17 +103,39 @@ public class AlertWorker extends Worker {
                     if (!r.stock.isEmpty()) u.put("stock", ns);
                     if (!priceStr.isEmpty()) u.put("price", priceStr);
                     u.put("at", System.currentTimeMillis());
-                    updates.put(u);
+                    news.put(u);
                 }
             }
+            // 확인하는 동안 앱이 목록을 바꿨거나(알림 끔 등) 결과를 가져갔을 수 있어요 → 지금 저장된 것에 새 결과만 더해요 (덮어쓰지 않아요)
+            JSONArray updates = new JSONArray(sp.getString("updates", "[]"));
+            for (int k = 0; k < news.length(); k++) updates.put(news.get(k));
             while (updates.length() > 200) updates.remove(0);
-            sp.edit().putString("items", items.toString()).putString("updates", updates.toString()).apply();
-            mark(sp, "판매처 " + checked + "곳 확인 · 알림 " + sent + "개");
+            SharedPreferences.Editor ed = sp.edit().putString("updates", updates.toString()).putInt("next", (i + 1) % items.length());
+            String cur = sp.getString("items", "[]");
+            ed.putString("items", (had.equals(cur) ? items : addResults(new JSONArray(cur), news)).toString()).apply();
+            mark(sp, "판매처 " + (checked - failed) + "곳 확인" + (failed > 0 ? " · 못 읽음 " + failed + "곳" : "") + " · 알림 " + sent + "개");
         } catch (Exception e) {
             mark(sp, "확인 실패: " + e.getClass().getSimpleName());
             return Result.retry();
         }
         return Result.success();
+    }
+
+    /** 새 목록의 같은 옷 · 같은 판매처에 방금 읽은 재고 · 가격을 적어요 */
+    static JSONArray addResults(JSONArray list, JSONArray news) throws org.json.JSONException {
+        for (int k = 0; k < news.length(); k++) {
+            JSONObject u = news.getJSONObject(k);
+            for (int i = 0; i < list.length(); i++) {
+                JSONObject it = list.getJSONObject(i); JSONArray ss = it.optJSONArray("sellers");
+                if (ss == null || !it.optString("id").equals(u.optString("id"))) continue;
+                for (int j = 0; j < ss.length(); j++) {
+                    JSONObject s = ss.getJSONObject(j); if (!s.optString("url").equals(u.optString("url"))) continue;
+                    if (u.has("stock")) s.put("stock", u.get("stock"));
+                    if (u.has("price")) s.put("price", u.get("price"));
+                }
+            }
+        }
+        return list;
     }
 
     static void mark(SharedPreferences sp, String msg) {
@@ -134,21 +161,6 @@ public class AlertWorker extends Worker {
     // ---------- 페이지 읽기 (앱의 JS 읽기와 같은 규칙) ----------
     static class Read { Map<String, String> stock = new LinkedHashMap<>(); Double price; String currency = ""; }
 
-    static String get(String url) throws Exception {
-        HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
-        h.setConnectTimeout(15000); h.setReadTimeout(20000);
-        h.setRequestProperty("User-Agent", UA);
-        h.setRequestProperty("Accept-Language", "ko-KR,ko;q=0.9,ja;q=0.7,en;q=0.6");
-        try {
-            if (h.getResponseCode() >= 400) throw new Exception("HTTP " + h.getResponseCode());
-            StringBuilder sb = new StringBuilder();
-            try (BufferedReader r = new BufferedReader(new InputStreamReader(h.getInputStream(), "UTF-8"))) {
-                char[] buf = new char[8192]; int n; while ((n = r.read(buf)) > 0 && sb.length() < 3_000_000) sb.append(buf, 0, n);
-            }
-            return sb.toString();
-        } finally { h.disconnect(); }
-    }
-
     static final Pattern SZ = Pattern.compile("(?:^|[\\s/·\\-_(])((?:XX?S|XX?L|XXXL|[SML]|FREE|F|ONE ?SIZE|\\d{2,3}(?:\\.\\d)?|\\d{1,2}(?:\\.5)?))(?=$|[\\s/·\\-_)])");
     static String sizeKey(String s) {
         s = s == null ? "" : s.replaceAll("\\s+", " ").trim().toUpperCase(Locale.ROOT).replaceAll("(\\d{1,2})\\s*1/2", "$1.5");
@@ -171,14 +183,17 @@ public class AlertWorker extends Worker {
         if (want == null || want.isEmpty() || cand == null || cand.trim().isEmpty()) return true;
         String w = cn(want), c = cn(cand); return c.equals(w) || c.contains(w) || w.contains(c);
     }
-    static Read read(String url, String color) throws Exception {
-        Read r = read0(url, color);
-        if (r.stock.isEmpty() && color != null && !color.isEmpty()) r = read0(url, ""); // 그 색을 못 찾으면 전체로
+    /** 페이지를 한 번만 받아서 읽어요 (고른 색을 못 찾으면 같은 내용에서 전체 재고로) */
+    interface Web { String get(String url) throws Exception; }
+    static Read read(ShopRules rules, String url, String color) throws Exception {
+        Map<String, String> got = new LinkedHashMap<>();
+        Web web = u -> { String t = got.get(u); if (t == null) { t = rules.get(u); got.put(u, t); } return t; };
+        Read r = read0(web, url, color);
+        if (r.stock.isEmpty() && color != null && !color.isEmpty()) r = read0(web, url, "");
         return r;
     }
-    static Read read(String url) throws Exception { return read0(url, ""); }
-    static Read read0(String url, String color) throws Exception {
-        String html = get(url);
+    static Read read0(Web web, String url, String color) throws Exception {
+        String html = web.get(url);
         Read r = new Read();
         Map<String, String> ldStock = new LinkedHashMap<>();
         // JSON-LD
@@ -248,11 +263,11 @@ public class AlertWorker extends Worker {
             Matcher pm = Pattern.compile("/products/[^/?#]+").matcher(new URL(url).getPath());
             if (pm.find()) try {
                 URL u = new URL(url);
-                JSONObject j = new JSONObject(get(u.getProtocol() + "://" + u.getHost() + pm.group() + ".js"));
+                JSONObject j = new JSONObject(web.get(u.getProtocol() + "://" + u.getAuthority() + pm.group() + ".js"));
                 Matcher cur = Pattern.compile("Shopify\\.currency\\s*=\\s*\\{[^}]*\"active\"\\s*:\\s*\"([A-Z]{3})\"").matcher(html);
                 if (cur.find()) r.currency = cur.group(1);
-                double dec = ("JPY".equals(r.currency) || "KRW".equals(r.currency)) ? 1 : 100;
-                if (j.has("price")) r.price = j.optDouble("price") / dec;
+                // 이 숫자는 원화 · 엔화도 100배로 와요 (₩104,500 → 10450000) — 앱 화면 쪽과 같은 규칙
+                if (j.has("price")) r.price = j.optDouble("price") / 100;
                 JSONArray vs = j.optJSONArray("variants");
                 if (vs != null) for (int i = 0; i < vs.length(); i++) {
                     JSONObject v = vs.getJSONObject(i); String sz = null;
@@ -266,7 +281,7 @@ public class AlertWorker extends Worker {
         }
         if (r.stock.size() < 2 && ldStock.size() == 1) r.stock = ldStock;
         if (r.stock.isEmpty()) {
-            // 상품 페이지에 보이는 사이즈 옵션 '(품절)' 표시 (식스샵 등) — 앱의 optionStock과 같은 규칙
+            // 상품 페이지에 보이는 사이즈 옵션 '(품절)' 표시 — 앱의 optionStock과 같은 규칙
             Matcher om = Pattern.compile("<(option|li|button|label|span|a|div|p)\\b([^>]*)>\\s*((?:XX?S|XX?L|XXXL|[SML]|FREE|F|ONE ?SIZE|\\d{2,3}(?:\\.5)?|\\d{1,2}(?:\\s*1/2|\\.5)?|US ?\\d{1,2}(?:\\s*1/2|\\.5)?))\\s*(?:[\\[(]\\s*(품절|일시 ?품절|sold ?out|out of stock)\\s*[\\])])?\\s*</\\1>", Pattern.CASE_INSENSITIVE).matcher(html.replaceAll("(?is)<table.*?</table>", ""));
             Map<String, String> os = new LinkedHashMap<>(); boolean anyOut = false;
             while (om.find()) {
@@ -324,5 +339,4 @@ public class AlertWorker extends Worker {
         }
         return sym + NumberFormat.getNumberInstance(Locale.KOREA).format(Math.round(p));
     }
-    static long priceNum(String p) { String n = p == null ? "" : p.replaceAll("[^\\d]", ""); try { return n.isEmpty() ? 0 : Long.parseLong(n); } catch (Exception e) { return 0; } }
 }

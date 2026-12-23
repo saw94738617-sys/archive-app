@@ -3,12 +3,48 @@
 실행: python tests/run_tests.py   (playwright 필요: pip install playwright && python -m playwright install chromium)
 쇼핑몰에 실제로 접속하지 않아요. 페이지 모양을 본뜬 가짜 페이지(window.__testPages)로만 확인해요.
 """
-import json, os, pathlib, sys
+import json, os, pathlib, re, shutil, subprocess, sys, tempfile
 from playwright.sync_api import sync_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 INDEX = "file://" + str(ROOT / "www" / "index.html")
 fails, passes = [], 0
+# 시험에는 지어낸 이름과 .test 주소만 써요. '앱이 읽지 않는 큰 쇼핑몰'은 여기에 적지 않고 앱의 목록에서 뽑아요
+REAL = (ROOT / "www" / "real.js").read_text(encoding="utf-8")
+BIG = re.search(r"const NOFETCH=/\(\^\|\\\.\)\((.*?)\)\$/i", REAL).group(1).replace("\\.", ".").split("|")
+SHORTS = re.search(r"const SHORT=/\(\^\|\\\.\)\((.*?)\)\$/i", REAL).group(1).replace("\\.", ".").split("|")
+BIGNAME = json.loads(re.search(r"const NOFETCH_NAME=(\{.*?\})", REAL, re.S).group(1))
+
+
+def big(js):
+    """@BIG1@ → 큰 쇼핑몰 목록의 1번 주소 · @NAME1@ → 그 이름"""
+    return re.sub(r"@(BIG|NAME)(\d+)@", lambda m: BIG[int(m[2])] if m[1] == "BIG" else BIGNAME[BIG[int(m[2])]], js)
+
+
+# ---------- 가짜 폰 (tests/fake_phone.js): 가짜 쇼핑몰 · 가짜 구글 드라이브 · 진짜 인터넷은 전부 막음 ----------
+PX = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+OPEN = "User-agent: *\nAllow: /"
+RULE = "<html><body><h1>이용약관</h1>" + "".join(f"<h3>제{i}조</h3><p>회원과 회사의 권리와 의무, 서비스 이용 조건을 정합니다.</p>" for i in range(1, 12)) + "</body></html>"
+BANNED = RULE.replace("</body>", "<p>회원은 크롤러, 로봇 등 자동화된 수단으로 정보를 수집할 수 없습니다.</p></body>")
+
+
+def phone(b, errs, google=False, setup="", cx=None):
+    pg = (cx or b).new_page()
+    pg.on("pageerror", lambda e: errs.append(str(e)))
+    pg.route("**/*", lambda r: r.continue_() if r.request.url.startswith(("file:", "data:", "blob:")) else r.abort())
+    pg.add_init_script(path=str(ROOT / "tests" / "fake_phone.js"))
+    login = "localStorage.setItem('archive-google',JSON.stringify({on:true,email:'t@example.com',name:'t',token:'T',at:Date.now(),auto:true,last:'',lastHash:'',need:false}));" if google else ""
+    pg.add_init_script("try{for(const k of ['chartnorm1','charttried1','photofix1','shoefix1'])localStorage.setItem('archive-'+k,'1');" + login + setup + "}catch(e){}")
+    pg.goto(INDEX); pg.wait_for_function("window.__archLoaded===true", timeout=20000)
+    pg.evaluate("""()=>{const o=document.getElementById('ob');if(o)o.hidden=true;window.nap=ms=>new Promise(r=>setTimeout(r,ms));
+      /* 드라이브의 옷 목록 파일 · 동기화(처음 연결하는 동안이면 다시) · 다른 기기가 목록을 고쳐 올린 것처럼 */
+      window.BOX=()=>Object.values(window.__drive.files).find(f=>f.name==='archive-backup.json');
+      window.SYNC=async()=>{for(let i=0;i<3;i++){try{await window.archiveGoogle.upload();return ''}catch(e){window.__why=e.message;await nap(150)}}return window.__why};
+      window.PC=fn=>{const f=BOX(),j=JSON.parse(f.content);fn(j,(id,ch)=>{const x=j.items.find(x=>x.id===id),t=Date.now();Object.assign(x,ch);x.upd=t;x.fu={...(x.fu||{})};for(const k in ch)x.fu[k]=t});f.content=JSON.stringify(j);f.modifiedTime=new Date(Date.now()+9000).toISOString()};
+      /* 규칙대로 읽히는지: '읽음' 또는 못 읽은 이유 */
+      window.READ=async u=>{try{await window.archiveGetText(u);return '읽음'}catch(e){return e.message||String(e)}};
+      window.HITS=u=>window.__net.filter(x=>x.url===u).length}""")
+    return pg
 
 
 def check(name, got, want):
@@ -63,6 +99,8 @@ PAGES = {
     "https://t.test/horiz": "<html><body><table><tr><td>cm</td><td>S</td><td>M</td></tr><tr><td>가슴</td><td>55</td><td>57</td></tr></table></body></html>",
     # 식스샵: 옵션 '(품절)' 글자 + 표 안의 S·M은 재고가 아님
     "https://t.test/sixshop": '<html><body><table><tr><td>사이즈Size</td><td>가슴단면</td></tr><tr><td>S</td><td>63</td></tr><tr><td>M</td><td>65</td></tr></table><div class="productOption"><ul><li><span>S (품절)</span></li><li><span>M</span></li><li><span>L</span></li><li><span>XL (품절)</span></li></ul></div></body></html>',
+    # 페이지 전체를 감싼 칸 이름에 related가 섞임 + 진짜 관련 상품 칸 + 품절을 속성으로 표시
+    "https://t.test/wrap": "<html><head><meta property='og:title' content='시험 울 코트'></head><body><div class='body relatedProductsUse'><h1>시험 울 코트</h1><ul><li data-soldout='true'><span>S</span></li><li data-soldout='false'><span>M</span></li></ul><div class='relatedProducts'><h3>다른 바지</h3><ul><li><span>28 (품절)</span></li><li><span>30</span></li><li><span>32</span></li></ul></div></div>" + "x" * 300 + "</body></html>",
     # 쇼피파이: 'US 8 1/2 (26.5cm)' + '환불 불가' 옵션
     "https://t.test/products/boots-a": '<html><body><div class="shopify-section"></div></body></html>',
     "https://t.test/products/boots-a.js": json.dumps({"title": "V", "vendor": "FAKESHOES", "price": 109539800, "images": [], "variants": [
@@ -103,10 +141,11 @@ def run():
         check("'주문 제작 불가' 문구는 주문 제작 아님", rd("https://iw.test/no-mto", "!!P.mto"), False)
         smr = pg.evaluate("""async()=>{const a=await window.archiveOfficial.searchShop('https://sm.test','round silver bracelet');const b=await window.archiveOfficial.searchShop('https://sm.test','TST Boots');return [a[0]&&a[0].url,b[0]&&b[0].url]}""")
         check("사이트맵으로 상품 찾기 (검색이 안 되는 쇼핑몰)", smr, ["https://sm.test/products/round-silver-bracelet", "https://sm.test/goods/view?no=11"])
-        sd = pg.evaluate("""async()=>{const S=window.archiveSeed;localStorage.removeItem('archive-seedok');
-          const a=S.seedBrandIn('가짜메뉴얼 EMBROIDERED SAMPLE TRACK TOP - BLACK ₩98,300');const b=S.seedBrandIn('NOBODY KNOWS SILVER');const c=S.seedBrandIn('스킨 케어 치킨 반스타킹');const d2=S.seedBrandIn('킨 부츠 2025');
+        sd = pg.evaluate("""async()=>{const S=window.archiveSeed;localStorage.removeItem('archive-seedok');const keepSeed=window.BRAND_SEED;
+          window.BRAND_SEED=[['가짜매뉴얼','FAKEMANUAL','https://fakemanual-official.test',['가짜메뉴얼','FAKE MANUAL']],['가짜필드','FAKE FIELD','https://www.fakesewing.test',['FAKE SEWING LAB']],['가짜핏','FAKEFIT','https://fakefit.test',[]],['콩','KONGG','https://kongg.test',[]],['콩나','KONGNA','https://kongna.test',[]]];
+          const a=S.seedBrandIn('가짜메뉴얼 EMBROIDERED SAMPLE TRACK TOP - BLACK ₩98,300');const b=S.seedBrandIn('NOBODY KNOWS SILVER');const c=S.seedBrandIn('땅콩 케어 콩나물 메주콩');const d2=S.seedBrandIn('콩 부츠 2025');
           const o=await S.seedOfficial({ko:'가짜매뉴얼'});const inBR=BR.brands.some(r=>r.name==='가짜매뉴얼'||(r.aka||[]).includes('FAKEMANUAL'));
-          const ig=await S.seedOfficial({ko:'가짜필드'});const bad=await S.seedOfficial({ko:'가짜핏'});return [a&&a.en,b,o,inBR,ig,bad,c,d2&&d2.en]}""")
+          const ig=await S.seedOfficial({ko:'가짜필드'});const bad=await S.seedOfficial({ko:'가짜핏'});window.BRAND_SEED=keepSeed;return [a&&a.en,b,o,inBR,ig,bad,c,d2&&d2.en]}""")
         check("브랜드 목록: 캡처 글자에서 브랜드 찾기 · 공식몰 첫 화면 확인 후 기억 · 안 맞으면 안 씀", sd, ["FAKEMANUAL", None, "https://fakemanual-official.test", True, "https://www.fakesewing.test", "", None, None])
         print("사이즈표")
         check("사이즈마다 따로 있는 표 합치기", rd("https://t.test/persize", "P.chart"),
@@ -117,6 +156,7 @@ def run():
 
         print("재고")
         check("식스샵: (품절) 글자, 표 안 S·M 제외", rd("https://t.test/sixshop", "P.stock"), {"S": "out", "M": "in", "L": "in", "XL": "out"})
+        check("관련 상품 칸은 빼고, 이 상품을 감싼 칸은 빼지 않음 · 품절 속성", rd("https://t.test/wrap", "P.stock"), {"S": "out", "M": "in"})
         check("쇼피파이: US 8 1/2 (26.5cm) → 265mm, 환불 불가 제외", rd("https://t.test/products/boots-a", "P.stock"), {"260": "in", "265": "out", "270": "in"})
         check("카페24: 옵션 안내 문구 빼기", [rd("https://t.test/notice", "P.stock"), rd("https://t.test/notice", "P.stockBy||null")], [{"8": "in", "8.5": "out"}, None])
         check("쇼피파이 색상별", rd("https://t.test/products/chino", "P.stockBy"), {"Khaki": {"30": "in", "32": "out"}, "Olive": {"30": "out", "32": "in"}})
@@ -138,8 +178,8 @@ def run():
           BR.tab='brand';openBR();const card=document.querySelector('.brcard[data-id="bt1"]');const shown=!!(card&&card.querySelector('[data-brlok]'))&&!!$('needBar');
           card.querySelector('[data-brlok]').click();const after=window.archiveIsOfficial(it,s);BR.brands=BR.brands.filter(x=>x.id!=='bt1');saveBR();return [before,shown,after]})()""")
         check("자동으로 찾은 주소는 '후보' → ✓ 눌러야 공식몰", cand, [False, True, True])
-        rep = pg.evaluate("""(()=>{openRec();recSellers=[{url:'https://www.bigshop.test/search/goods?keyword=x',shop:'큰쇼핑몰 (검색)',price:'',star:false}];addSeller('https://www.bigshop.test/products/123');return recSellers.map(s=>s.shop+'|'+s.url)})()""")
-        check("큰쇼핑몰 (검색) → 진짜 상품 링크로 바꿔 끼우기", rep, ["큰쇼핑몰|https://www.bigshop.test/products/123"])
+        rep = pg.evaluate(big("""(()=>{openRec();recSellers=[{url:'https://www.@BIG1@/search/goods?keyword=x',shop:'@NAME1@ (검색)',price:'',star:false}];addSeller('https://www.@BIG1@/products/123');return recSellers.map(s=>s.shop+'|'+s.url)})()"""))
+        check("큰 쇼핑몰 (검색) 링크 → 진짜 상품 링크로 바꿔 끼우기", rep, [big("@NAME1@|https://www.@BIG1@/products/123")])
         pd = pg.evaluate("""async()=>{const L=await window.archiveOfficial.searchShop('https://pd.test','쿠반 오픈카라 린넨');const nm='[세미오버] 쿠반 오픈카라 린넨 셔츠 (네이비)';
           let best=null;for(const c of L){const sc=window.archiveOfficial.simName(nm,c.name);if(sc>=0.45&&(!best||sc>best.sc))best={...c,sc}}return best&&best.url}""")
         check("여러 단어로 못 찾는 몰: 핵심 단어로 다시 찾기", pd, "https://pd.test/product/x/291/category/65/display/1/")
@@ -150,9 +190,9 @@ def run():
           try{localStorage.setItem('archive-prio-dir','asc')}catch(e){}renderPins();const r=[...document.querySelectorAll('#masonry .pin[data-id]')].map(x=>x.dataset.id);
           ITEMS.length=0;keep.forEach(x=>ITEMS.push(x));renderPins();return r})()""")
         check("같은 순위끼리는 카테고리 순서 (아우터 → 하의 → 신발)", po, ["o1", "b1", "s1", "a2"])
-        off = pg.evaluate("""(()=>{BR.brands.push({id:'nmt',name:'가짜매뉴얼',aka:['FAKEMANUAL'],links:[{label:'공식몰',url:'https://fakemanual-official.test/'}],shops:[]});
-          const it={brand:'가짜매뉴얼'};const r=[window.archiveIsOfficial(it,{shop:'fakemanual',url:'https://shop.example.com/p/1'}),window.archiveIsOfficial(it,{shop:'x',url:'https://en.fakemanual-official.test/p/1'}),window.archiveIsOfficial(it,{shop:'큰쇼핑몰',url:'https://www.bigshop.test/products/1'})];
-          BR.brands=BR.brands.filter(x=>x.id!=='nmt');return r})()""")
+        off = pg.evaluate(big("""(()=>{BR.brands.push({id:'nmt',name:'가짜매뉴얼',aka:['FAKEMANUAL'],links:[{label:'공식몰',url:'https://fakemanual-official.test/'}],shops:[]});
+          const it={brand:'가짜매뉴얼'};const r=[window.archiveIsOfficial(it,{shop:'fakemanual',url:'https://shop.example.com/p/1'}),window.archiveIsOfficial(it,{shop:'x',url:'https://en.fakemanual-official.test/p/1'}),window.archiveIsOfficial(it,{shop:'@NAME1@',url:'https://www.@BIG1@/products/1'})];
+          BR.brands=BR.brands.filter(x=>x.id!=='nmt');return r})()"""))
         check("공식몰 알아보기: 영어 이름 · 하위 주소 ", off, [True, True, False])
         nmfix = pg.evaluate("""async()=>{const it={id:'nmx',brand:'가짜매뉴얼',name:'FAKEMANUAL 가짜매뉴얼 0 21만',kind:'wish',sellers:[{shop:'fakemanual',url:'https://t.test/nm'}]};await window.archiveRefresh(it,true);return it.name}""")
         check("잘못 들어간 이름 'FAKEMANUAL 가짜매뉴얼 0 21만' → 상품 이름", nmfix, "SAMPLE TRACK JACKET - BLACK")
@@ -313,12 +353,11 @@ def run():
               [["1", "2"], ["허리:37.5:39.5", "밑위:33.5:34", "허벅지:33:34", "밑단:29:30", "총장:107:108"]])
 
         print("앱 알아보기 · 접속 안 함")
-        check("캡처한 앱 알아보기", pg.evaluate("['첫째앱 할인가 197,210원','둘째앱 구매가','셋째앱 코트','넷째앱','다섯째앱 배송','가격 14,910원'].map(t=>window.archiveShot.detect(t))"),
-              ["app1", "app2", "app3", "app4", "app5", None])
+        check("캡처한 앱 알아보기 (목록의 모든 앱 · 앱에만 있는 말 · 가격은 앱 이름 아님)", pg.evaluate("(()=>{const S=window.archiveShot;return [S.apps().filter(([id,n])=>S.detect(n+' 오늘의 상품')!==id),!!S.detect('나의 할인가 197,210원'),!!S.detect('즉시 구매가'),S.detect('가격 14,910원')]})()"),
+              [[], True, True, None])
         check("robots.txt: 이 앱(ArchiveApp)만 막은 규칙도 지킴", pg.evaluate("[__robotsOk('User-agent: ArchiveApp\\nDisallow: /','/product/1'),__robotsOk('User-agent: Googlebot\\nDisallow: /','/product/1')]"), [False, True])
         check("robots.txt 규칙", pg.evaluate("[__robotsOk('User-agent: *\\nDisallow: /member/','/product/1'),__robotsOk('User-agent: *\\nDisallow: /','/p'),__robotsOk('User-agent: *\\nDisallow: /\\nAllow: /product/','/product/a')]"), [True, False, True])
-        check("큰 플랫폼 링크는 접속 안 함", pg.evaluate("Promise.all(['https://www.bigshop.test/products/1','https://bigshop2.test/products/1','https://bigshop3.test/a/products/1','https://www.bigshop4.test/x'].map(u=>window.archiveReadProduct(u).then(()=>'읽음',e=>e.noFetch?'막음':'오류')))"),
-              ["막음", "막음", "막음", "막음"])
+        check("큰 플랫폼 링크는 접속 안 함 (목록 전체 · 하위 주소도)", pg.evaluate("L=>Promise.all(L.map(u=>window.archiveReadProduct(u).then(()=>'읽음',e=>e.noFetch?'막음':'오류'))).then(r=>[r.length>80,[...new Set(r)]])", [f"https://{s}{d}/products/1" for d in BIG for s in ("www.", "sub.store.")]), [True, ["막음"]])
 
         print("목록 카드")
         check("재고 있는 사이즈 전부 보여주기", pg.evaluate("""()=>{ITEMS.push({id:'c1',kind:'wish',c:'top',name:'S',sellers:[{url:'https://x/1',shop:'x',stock:{S:'out',M:'in',L:'in'}}]},
@@ -342,7 +381,7 @@ def run():
         check("사이즈표 캡처로 열린 옷 채우기", pg.evaluate("""async()=>{ITEMS.push({id:'tt',kind:'wish',c:'outer',name:'A',sellers:[]});openDetail('tt');
             await window.archiveShot.from('data:image/jpeg;base64,AAAA');return ITEMS.find(x=>x.id==='tt').chart}"""),
               {"cols": ["5", "6"], "rows": [["총장", "71", "73"], ["가슴단면", "59", "61"]]})
-        # 기호 표 캡처: 줄 이름이 A~G 기호 + 아래 기호 설명 → 치수 이름 · 캡처 사진은 저장 안 함
+        # 기호 표 캡처: 줄 이름이 A~G 기호 + 아래 기호 설명 → 치수 이름 · 캡처 사진도 그 옷에 저장
         lw = [("SIZE", 60, 720, 60, 30), ("L", 350, 720, 20, 30), ("XL", 635, 720, 30, 30)]
         for i, (k, a, b2) in enumerate([("A", "51", "52.5"), ("B", "118", "122"), ("C", "128", "132"), ("D", "62", "63"), ("E", "45", "46.2"), ("F", "32", "33"), ("G", "96", "97")]):
             y = 790 + i * 66
@@ -351,13 +390,13 @@ def run():
                ("C", 305, 1295, 18, 30), ("밑단", 330, 1295, 50, 30), ("/", 385, 1295, 8, 30), ("D", 400, 1295, 18, 30), ("소매", 425, 1295, 50, 30), ("길이", 480, 1295, 50, 30), ("/", 535, 1295, 8, 30),
                ("E", 550, 1295, 18, 30), ("소매", 575, 1295, 50, 30), ("통", 630, 1295, 25, 30), ("/", 660, 1295, 8, 30), ("F", 675, 1295, 18, 30), ("소매", 700, 1295, 50, 30), ("부리", 755, 1295, 50, 30), ("/", 810, 1295, 8, 30),
                ("G", 55, 1340, 18, 30), ("총장", 80, 1340, 55, 30)]
-        lgs = pg.evaluate("""async(W)=>{window.__W=W;ITEMS.push({id:'lgh',kind:'wish',c:'outer',name:'H',sellers:[]});openDetail('lgh');const hid=!document.getElementById('dtChartShot');
-            ITEMS.push({id:'lgs',kind:'wish',c:'outer',name:'B',sellers:[],chartTried:true});openDetail('lgs');
+        lgs = pg.evaluate("""async(W)=>{window.__W=W;ITEMS.push({id:'lgh',kind:'wish',c:'outer',name:'H',sellers:[],chartTried:true});openDetail('lgh');const hid=!document.getElementById('dtChartShot');
+            ITEMS.push({id:'lgs',kind:'wish',c:'outer',name:'B',sellers:[],chartTried:true,chartFail:true});openDetail('lgs');
             const btn=hid&&!!document.getElementById('dtChartShot')&&!!document.getElementById('dtChartFile');
             await window.archiveShot.from('data:image/jpeg;base64,AAAA');const it=ITEMS.find(x=>x.id==='lgs');const c=it.chart||{cols:[],rows:[]};
             const g=n=>(c.rows.find(r=>r[0]===n)||[]).slice(1).join(',');
             return [btn,c.cols.join(','),g('어깨'),g('총장'),c.rows.some(r=>/^[A-G]$/.test(r[0])),c.rows.some(r=>/부리/.test(r[0])),!!it.chartImg]}""", words(lw))
-        check("기호 표 캡처 → 치수 이름(F 포함)으로 · 캡처 사진은 저장 안 함 · 캡처 버튼은 자동으로 못 가져왔을 때만", lgs, [True, "L,XL", "51,52.5", "96,97", False, True, False])
+        check("기호 표 캡처 → 치수 이름(F 포함)으로 · 캡처 사진도 저장 · 캡처 버튼은 자동 찾기가 실패한 뒤에만", lgs, [True, "L,XL", "51,52.5", "96,97", False, True, True])
         shr = pg.evaluate("""async(W)=>{window.__W=W;const w=ms=>new Promise(r=>setTimeout(r,ms));
             const none=await window.archiveChartShared('data:image/jpeg;base64,AAAA');
             ITEMS.push({id:'shr',kind:'wish',c:'outer',name:'S',sellers:[{shop:'o',url:'https://off.example/p/1',star:true}],chartTried:true});const n=ITEMS.length;
@@ -365,7 +404,7 @@ def run():
             const ok=await window.archiveChartShared('data:image/jpeg;base64,AAAA');await w(100);const it=ITEMS.find(x=>x.id==='shr');
             localStorage.setItem('archive-chartwait',JSON.stringify({id:'shr',until:Date.now()-1}));const late=await window.archiveChartShared('data:image/jpeg;base64,AAAA');
             return [none,ok,ITEMS.length===n,!!(it.chart&&it.chart.rows.some(r=>r[0]==='어깨')),!!it.chartImg,localStorage.getItem('archive-chartwait')===null||late===false,late]}""", words(lw))
-        check("공식몰 캡처 공유 → 기다리던 옷에 사이즈표만(새 옷 · 사진 없음) · 기다림 없거나 15분 지나면 원래대로", shr, [False, True, True, True, False, True, False])
+        check("공식몰 캡처 공유 → 기다리던 옷에 사이즈표와 캡처 사진(새 옷은 안 만듦) · 기다림 없거나 15분 지나면 원래대로", shr, [False, True, True, True, True, True, False])
         tall = json.load(open(os.path.join(os.path.dirname(__file__), "shot_tall_page.json"), encoding="utf-8"))
         tl = pg.evaluate("""async(W)=>{window.__W=W;ITEMS.push({id:'tall',kind:'wish',c:'outer',name:'T',sellers:[]});openDetail('tall');
             await window.archiveShot.from('data:image/jpeg;base64,AAAA');const c=ITEMS.find(x=>x.id==='tall').chart||{cols:[],rows:[]};
@@ -445,8 +484,8 @@ def run():
         # ---- 큰 플랫폼 안의 스토어: 큰 플랫폼이라 안 읽고, 주소의 스토어 이름을 브랜드 힌트로 ----
         pg = b.new_page()
         pg.goto(INDEX); pg.wait_for_timeout(800)
-        kk = pg.evaluate("""()=>[window.archiveNoFetch('https://store.bigshop.test/some-store/products/1'),openRec()||1]""")
-        check("큰 플랫폼 안의 스토어는 직접 안 읽음", kk[0], True)
+        kk = pg.evaluate(big("""()=>[window.archiveNoFetch('https://store.@BIG0@/some-store/products/1'),openRec()||1]"""))
+        check("큰 플랫폼 안의 작은 스토어도 직접 안 읽음", kk[0], True)
         pg.close()
 
         # ---- 옷마다 원래 사진 / 배경 지운 사진 ----
@@ -480,7 +519,7 @@ def run():
           const a=R(['주문 상세','주문번호 2024010100000001','주문일시 2024.11.25 14:02','받는 분 홍길순','서울시 어딘가 123','010-0000-0000','배송 완료','Sample Brand Wool Jacket','옵션 : Brandy Cream / 46','1개','상품 금액 2,380,000원','최종 결제 금액 2,350,000원']);
           const b=R(['ORDER DETAILS','주문일자 2023-03-07','주문번호 20230307-0000123','결제정보','결제금액 98,300원','EMBROIDERED TRACK TOP','BLACK / M','수령인 홍길동']);
           const c=R(['상품 상세','₩98,000','사이즈 선택']);
-          return [a&&[a.date,a.no,a.paid,a.size,a.color,a.title],b&&[b.date,b.no,b.paid,b.size,b.title],c,JSON.stringify(a).includes('홍길순')||JSON.stringify(a).includes('010')]}""")
+          return [a&&[a.date,a.no,a.paid,a.size,a.color,a.title],b&&[b.date,b.no,b.paid,b.size,b.title],c,JSON.stringify(a).includes('홍길순')||JSON.stringify(a).includes('0000-0000')]}""")
         rc = pg.evaluate("""async()=>{const o=document.getElementById('ob');if(o)o.hidden=true;openRec();setKind('arc');$('fName').value='주문 테스트';document.querySelector('#cats button').click();
           window.__receipt='data:image/png;base64,RCPT';$('recSave').click();await new Promise(r=>setTimeout(r,300));const it=ITEMS.find(x=>x.name==='주문 테스트');it.noCut=true;
           openDetail(it.id);const shown=!!document.querySelector('.rcpt img');document.querySelector('#dtEdit').click();await new Promise(r=>setTimeout(r,200));$('fMemo').value='메모';$('recSave').click();await new Promise(r=>setTimeout(r,300));
@@ -525,13 +564,13 @@ def run():
         check("줄글 사이즈표: 아무 글자나 표로 안 봄", nope, None)
         by = pg.evaluate("""()=>{const o=window.archiveOrder.read(['테스트 봄버 ₩880,000','Size:L','수량: 1']);const o2=window.archiveOrder.read(['테스트 봄버','₩880,000','Size:L 수량: 1']);return [o&&[o.title,o.paid,o.size],o2&&[o2.title,o2.paid,o2.size]]}""")
         check("구매 화면 캡처(주문 글자 없이 사이즈 · 수량 · 가격) → 산 옷", by, [["테스트 봄버", 880000, "L"], ["테스트 봄버", 880000, "L"]])
-        sh = pg.evaluate("""async()=>{window.__testPages={'https://share.google/abc':{location:'https://shop.example.com/product/1'},'https://share.google/big':{location:'https://store.bigshop.test/x/products/1'},
+        sh = pg.evaluate(big("""async()=>{window.__testPages={'https://share.google/abc':{location:'https://shop.example.com/product/1'},'https://share.google/big':{location:'https://store.@BIG0@/x/products/1'},
             'https://share.google/srch':{location:'https://www.google.com/search?q=hello'}};
           const a=await window.archiveResolve('https://share.google/abc');const c=await window.archiveResolve('https://share.google/big');const d=await window.archiveResolve('https://share.google/srch');
           let blocked=false;try{await window.archiveOfficial.searchShop?0:0;delete window.__testPages;await (async()=>{throw 0})()}catch(e){}
-          return [a,c,d]}""")
+          return [a,c,d]}"""))
         check("공유 링크: 주소 이동만 따라가고 큰 플랫폼 · 검색 화면은 내용 안 읽음", sh,
-              ["https://shop.example.com/product/1", "https://store.bigshop.test/x/products/1", "https://share.google/srch"])
+              ["https://shop.example.com/product/1", big("https://store.@BIG0@/x/products/1"), "https://share.google/srch"])
         g2 = pg.evaluate("""async()=>{window.__testPages={'https://share.google/g1':{location:'https://www.google.com/share.google?q=g1'}};const r=await window.archiveResolve('https://share.google/g1');
           const it={id:'sf1',name:'x',sellers:[{url:'https://www.google.com/share.google?q=g1'}]};const h=window.archiveShortFixHTML(it);
           window.archivePause.pauseHost('www.slow.example',60000);let paused='';try{await window.archiveGetText('https://slow.example/p')}catch(e){paused=!!e.paused}
@@ -555,8 +594,8 @@ def run():
           for(let k=0;k<3;k++){r.push(F.fillDue(it));const g=F.fillFailed(it,new Error('x'));r.push(g);const o=JSON.parse(localStorage.getItem('archive-filltry')||'{}');if(o.ft1){o.ft1.next=0;localStorage.setItem('archive-filltry',JSON.stringify(o))}}
           r.push(it.fillPending,!!it.fillFail,window.archiveProblems({...it,sellers:[]}).some(x=>x.includes('못 채웠')));F.fillOk(it);r.push(!!it.fillFail);return r}""")
         check("PC 담은 옷 채우기: 3번 실패하면 멈추고 주황 점 · 다시 되면 지움", ft, [True, False, True, False, True, True, False, True, True, False])
-        sh2 = pg.evaluate("""async()=>{const it={id:'sc1',c:'outer',name:'울 더플 코트',size:'270',sellers:[{url:'https://www.bigshop.test/products/1'}]};const r=await window.archiveChartForItem(it,[]);
-          const s={id:'sc2',c:'shoes',name:'더비 슈즈',size:'270',sellers:[{url:'https://www.bigshop.test/products/2'}]};const r2=await window.archiveChartForItem(s,[]);return [r,!!(r2&&r2.gen)]}""")
+        sh2 = pg.evaluate(big("""async()=>{const it={id:'sc1',c:'outer',name:'울 더플 코트',size:'270',sellers:[{url:'https://www.@BIG1@/products/1'}]};const r=await window.archiveChartForItem(it,[]);
+          const s={id:'sc2',c:'shoes',name:'더비 슈즈',size:'270',sellers:[{url:'https://www.@BIG1@/products/2'}]};const r2=await window.archiveChartForItem(s,[]);return [r,!!(r2&&r2.gen)]}"""))
         check("옷(아우터)에는 신발 환산표 안 넣음 · 신발은 그대로", sh2, [None, True])
         vw = pg.evaluate("""async()=>{const o=document.getElementById('ob');if(o)o.hidden=true;ITEMS.push({id:'vw1',kind:'wish',name:'위시 셔츠',c:(CATS[0]||{}).id,t:Date.now(),upd:Date.now()},{id:'vw2',kind:'arc',name:'산 셔츠',c:(CATS[0]||{}).id,t:Date.now(),upd:Date.now()});
           renderPins();document.querySelector('.drawer .mi[data-kind="arc"][data-c="all"]').click();buildTree();renderPins();await new Promise(r=>setTimeout(r,50));
@@ -663,6 +702,162 @@ def run():
         pg.go_back(); pg.wait_for_timeout(500); pg.go_back(); pg.wait_for_timeout(500)
         r2 = pg.evaluate("()=>[!!document.getElementById('masonry'),location.href.includes('index.html')]")
         check("PC: 뒤로가기 → 기록 창만 닫히고 홈페이지는 그대로", [r1, r2], [[False, True], [True, True]])
+        pg.close()
+
+        # ---- 기록 지키기: 가짜 드라이브로 저장 · 동기화 (예전에 기록이 사라지던 일들) ----
+        print("기록 지키기")
+        pg = phone(b, errs, google=True)
+        r = pg.evaluate("""async()=>{ITEMS.length=0;for(let i=0;i<300;i++)ITEMS.push({id:'t'+i,kind:'wish',c:'top',name:'시험 옷 '+i,brand:'시험',size:'270',memo:'메모 글자 '.repeat(8),price:'₩100,000',upd:Date.now()-9e6,fu:{size:Date.now()-9e6},sellers:[{url:'https://s.test/goods/'+i,shop:'s',price:'₩100,000'}]});
+          await SYNC();let miss=0;for(let k=0;k<10;k++){const it=ITEMS[(k*37+5)%300];it.size=it.size==='270'?'280':'270';const want=it.size;await SYNC();if(JSON.parse(BOX().content).items.find(x=>x.id===it.id).size!==want)miss++}
+          const u=window.__drive.uploads;await SYNC();await SYNC();return [miss,window.__drive.uploads-u]}""")
+        check("같은 글자 수로 고친 것도 드라이브에 올라감 · 바뀐 게 없으면 다시 올리지 않음", r, [0, 0])
+        r = pg.evaluate("""async()=>{ITEMS.length=0;ITEMS.push({id:'a1',kind:'wish',c:'top',name:'폰 옷',upd:Date.now()});await SYNC();const D=window.__drive;ITEMS.push({id:'phone1',kind:'wish',c:'top',name:'폰에서 담음',upd:Date.now()});
+          D.onList=()=>PC(j=>j.items.push({id:'pc1',kind:'wish',c:'top',name:'PC에서 담음',upd:Date.now()}));await SYNC();const ids=JSON.parse(BOX().content).items.map(x=>x.id);
+          return [ids.includes('pc1'),ids.includes('phone1'),ITEMS.some(x=>x.id==='pc1')]}""")
+        check("폰과 PC가 동시에 동기화해도 둘 다 남음", r, [True, True, True])
+        r = pg.evaluate("""async()=>{const f=BOX();f.content='{"app":"archive","v":3,"items":[{"id":"pc9","name":"PC 옷",';f.modifiedTime=new Date(Date.now()+9000).toISOString();const c=f.content,m=await SYNC();return [f.content===c,/다 받지 못했어요/.test(m)]}""")
+        check("목록을 받다가 끊기면 드라이브 목록을 덮어쓰지 않음", r, [True, True])
+        r = pg.evaluate("""async()=>{const f=BOX(),D=window.__drive,c='{"app":"archive","v":3,"items":[{"id":"pc9","kind":"wish","c":"top","name":"PC 옷","upd":'+Date.now()+'}]}';f.content=c;f.modifiedTime=new Date(Date.now()+9000).toISOString();D.blank=true;let m='';try{await window.archiveGoogle.upload()}catch(e){m=e.message}const kept=f.content===c;D.blank=false;
+          await SYNC();const got=ITEMS.some(x=>x.id==='pc9');await SYNC();f.content='';f.modifiedTime=new Date(Date.now()+19000).toISOString();await SYNC();return [kept,/다 받지 못했어요/.test(m),got,f.content.includes('pc9')]}""")
+        check("목록이 빈 채로 받아지면 덮어쓰지 않고 다음에 이어서 받음 · 정말 빈 목록이면 내 기록을 올림", r, [True, True, True, True])
+        pg.close()
+
+        pg = phone(b, errs, google=True)
+        r = pg.evaluate("""async P=>{ITEMS.push({id:'m1',kind:'wish',c:'top',name:'시험 옷',photo:P+'A',photos:[P+'B'],memo:'',upd:Date.now()-9e6,fu:{name:Date.now()-9e6}});await SYNC();const it=()=>ITEMS.find(x=>x.id==='m1');const old=BOX().content;
+          it().photos=[P+'B',P+'C'];await SYNC();await nap(60);BOX().content=old;PC((j,set)=>set('m1',{memo:'PC 메모'}));await SYNC();return [it().photos.length,it().memo]}""", PX)
+        check("폰에서 사진을 더한 뒤 PC가 메모를 고쳐도 사진과 메모가 둘 다 남음", r, [2, "PC 메모"])
+        r = pg.evaluate("""async P=>{const D=window.__drive,H=window.Capacitor.registerPlugin('CapacitorHttp'),rq=H.request;let cut=true;H.request=async o=>{if(cut&&o.method==='PATCH'&&/text\\/plain/.test(JSON.stringify(o.headers))){cut=false;throw new Error('끊김')}return rq(o)};
+          ITEMS.push({id:'u1',kind:'wish',c:'top',name:'사진 옷',photo:P+'U',upd:Date.now()});try{await window.archiveGoogle.upload()}catch(e){}await SYNC();await SYNC();H.request=rq;return [cut,Object.values(D.files).filter(f=>f.name.startsWith('p_')&&!f.content).length]}""", PX)
+        check("사진을 올리다 끊겨도 다음 동기화 때 다시 올림 (빈 사진이 남지 않음)", r, [False, 0])
+        r = pg.evaluate("""async()=>{BR.brands.push({id:'b1',name:'가짜브랜드',links:[{label:'공식몰',url:'https://a.test/'}],shops:[]},{id:'b2',name:'남길브랜드',links:[{label:'공식몰',url:'https://c.test/'},{label:'틀린 링크',url:'https://wrong.test/'}],shops:[]});saveBR();await SYNC();
+          BR.tab='brand';openBR();const d=document.querySelector('.brcard[data-id="b1"]');d.querySelector('[data-del]').click();d.querySelector('[data-del]').click();document.querySelector('.brcard[data-id="b2"] [data-brldel="1"]').click();
+          BOX().modifiedTime=new Date(Date.now()+9000).toISOString();await SYNC();await SYNC();const on=n=>BR.brands.some(x=>x.name===n),up=()=>JSON.parse(BOX().content).brands.brands.map(x=>x.name+x.links.length).join();const a=[on('가짜브랜드'),up()];
+          BR.brands.push({id:'b3',name:'가짜브랜드',links:[],shops:[]});saveBR();await SYNC();await SYNC();document.getElementById('brandsPanel').classList.remove('on');return [...a,on('가짜브랜드'),up()]}""")
+        check("지운 브랜드 · 링크는 동기화해도 되살아나지 않고, 다시 넣으면 남음", r, [False, "남길브랜드1", True, "남길브랜드1,가짜브랜드0"])
+        r = pg.evaluate("""async()=>{ITEMS.push({id:'e1',kind:'wish',c:'top',s:'',name:'폰 이름',size:'M',price:'₩100,000',memo:'',sellers:[],upd:Date.now()-9e6});await SYNC();const it=()=>ITEMS.find(x=>x.id==='e1');
+          openDetail('e1');document.querySelector('#dtEdit').click();await nap(100);PC((j,set)=>set('e1',{size:'L',memo:'PC 메모'}));await SYNC();$('fName').value='폰에서 바꾼 이름';$('recSave').click();await nap(200);const a=[it().name,it().size,it().memo];
+          await SYNC();document.querySelector('#dtEdit').click();await nap(100);PC(j=>{j.items=j.items.filter(x=>x.id!=='e1');j.dels={...(j.dels||{}),e1:Date.now()}});await SYNC();const gone=!it();$('fMemo').value='적던 메모';$('recSave').click();await nap(200);await SYNC();return [a,gone,it()&&it().memo]}""")
+        check("고치는 중에 다른 기기에서 바꾼 칸은 지키고, 그새 지워졌어도 적은 것이 저장됨", r, [["폰에서 바꾼 이름", "L", "PC 메모"], True, "적던 메모"])
+        pg.close()
+
+        pg = phone(b, errs, google=True)
+        pg.on("dialog", lambda d: d.dismiss())
+        pg.evaluate("""async()=>{ITEMS.push({id:'del1',kind:'wish',c:'top',name:'되살릴 옷',upd:Date.now()-9e6});await SYNC();ITEMS.splice(ITEMS.findIndex(x=>x.id==='del1'),1);renderPins();await nap(700);await SYNC()}""")
+        with pg.expect_file_chooser() as fc:
+            pg.evaluate("()=>window.archiveImport()")
+        fc.value.set_files({"name": "backup.json", "mimeType": "application/json", "buffer": json.dumps({"app": "archive", "v": 1, "items": [{"id": "del1", "kind": "wish", "c": "top", "name": "되살릴 옷", "upd": 1700000000000}]}).encode()})
+        pg.wait_for_function("ITEMS.some(x=>x.id==='del1')"); pg.wait_for_timeout(300)
+        r = pg.evaluate("""async()=>{BOX().modifiedTime=new Date(Date.now()+9000).toISOString();await SYNC();return ITEMS.some(x=>x.id==='del1')}""")
+        check("지운 옷을 백업에서 되살리면 동기화 뒤에도 남음", r, True)
+        r = pg.evaluate("""async()=>{const b=[...document.querySelectorAll('button')].find(x=>x.id==='sendIssues'),box=()=>window.__drive.files.ib.content,send=async c=>{window.__put('ib','아카이브 문제함.json',c);b.click();for(let i=0;i<40&&box()===c;i++)await nap(100);return box()};
+          const log=()=>window.archiveIssues.devLog({k:'fail',host:'a.test',url:'https://a.test/1',msg:'새 문제'});const cut='{"app":"archive-issues","v":1,"issues":[{"key":"user|a|b","kind":"user","msg":"내가 적은 문제","count":1,"first":1,"last":1,"status":"op';
+          log();const a=await send(cut);log();const ok=await send(JSON.stringify({app:'archive-issues',v:1,issues:[{key:'user|a|b',kind:'user',msg:'내가 적은 문제',count:1,first:1,last:1,status:'open'}]}));return [a===cut,ok.includes('내가 적은 문제')&&ok.includes('새 문제')]}""")
+        check("문제함을 다 받지 못했으면 덮어쓰지 않음 · 다 받으면 예전 문제에 더함", r, [True, True])
+        pg.close()
+
+        keep = b.new_context()  # 앱을 껐다 켜도 저장소가 남게
+        pg = phone(b, errs, cx=keep)
+        pg.evaluate("""async P=>{ITEMS.length=0;for(let i=0;i<5;i++)ITEMS.push({id:'k'+i,kind:'arc',c:'top',name:'옷'+i,upd:Date.now(),photo:P+i});renderPins();await nap(900)}""", PX)
+        pg.close()
+        pg = keep.new_page()
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.add_init_script("""{const g=IDBObjectStore.prototype.get;let n=0;IDBObjectStore.prototype.get=function(k){if(this.name==='photos'&&(++n===3||n===4||n===5))throw new DOMException('시험용 읽기 실패','UnknownError');return g.apply(this,arguments)}}""")
+        pg.goto(INDEX); pg.wait_for_timeout(2500)
+        r = pg.evaluate("""async()=>{const n=ITEMS.length;renderPins();window.dispatchEvent(new Event('pagehide'));await new Promise(r=>setTimeout(r,800));const d=await new Promise((o,x)=>{const r=indexedDB.open('archive');r.onsuccess=()=>o(r.result);r.onerror=x}),c=s=>new Promise(o=>{const r=d.transaction(s).objectStore(s).count();r.onsuccess=()=>o(r.result)});return [n,await c('items'),await c('photos')]}""")
+        check("앱을 켤 때 사진 하나를 못 읽어도 옷 · 사진이 모두 남음", r, [5, 5, 5])
+        pg.close()
+
+        # ---- 쇼핑몰 규칙: robots.txt · 약관 · 쉬는 시간 · 사진 · 짧은 링크 ----
+        print("쇼핑몰 규칙")
+        pg = phone(b, errs)
+        r = pg.evaluate("""()=>{const A=window.archiveRules,ok=(t,...p)=>p.map(x=>A.robotsOk(A.parseRobots(t),x));const multi='\\uFEFFUser-agent: *\\nUser-agent: OtherBot\\nDisallow: /goods/\\nAllow: /goods/ok\\n\\nUser-agent: BadBot\\nDisallow: /';
+          return [ok(multi,'/goods/1','/goods/ok1','/shop/1'),ok('User-agent: ArchiveApp\\nDisallow: /','/p'),ok('User-agent: OtherBot\\nDisallow: /','/p'),ok('User-agent: *\\nDisallow: /*.php$\\nDisallow: /*?sort=','/a/b.php','/a/b.php?x=1','/list?sort=1'),ok('User-agent: *\\nDisallow: /상품/','/%EC%83%81%ED%92%88/1'),A.parseRobots('User-agent: *\\nCrawl-delay: 30').delay]}""")
+        check("robots.txt: 이어진 묶음 · 이 앱 이름 · 모양(* $) · 한글 주소 · 천천히 오라는 시간(최대 10초)", r, [[False, True, True], [False], [True], [False, True, False], [False], 10])
+        r = pg.evaluate("""async([OPEN,RULE,BAN])=>{const s=window.__shop,G='<html>상품</html>',home=p=>"<a href='"+p+"'>이용약관</a>";let n=0;
+          s['https://r1.test/robots.txt']='User-agent: *\\nDisallow: /goods/';s['https://r1.test/goods/1']=G;
+          s['https://r2.test/robots.txt']=()=>++n===1?'DOWN':'User-agent: *\\nDisallow: /goods/';s['https://r2.test/goods/1']=G;
+          s['https://r3.test/robots.txt']=503;s['https://r3.test/goods/1']=G;
+          s['https://r4.test/robots.txt']=OPEN;s['https://r4.test/']=home('/rule');s['https://r4.test/rule']=RULE;s['https://r4.test/goods/1']=429;
+          s['https://r5.test/robots.txt']=OPEN;s['https://r5.test/']=home('/rule');s['https://r5.test/rule']=RULE;s['https://r5.test/goods/1']=G;s['https://r5.test/go']={status:200,url:'https://r1.test/goods/1',data:G,headers:{'content-type':'text/html'}};
+          const a=await Promise.all(['r1','r2','r3','r4','r5'].map(h=>READ('https://'+h+'.test/goods/1')));const again=await READ('https://r4.test/goods/1'),go=await READ('https://r5.test/go');
+          const no=/robots/.test.bind(/robots/);return [no(a[0]),no(a[1]),no(a[2]),HITS('https://r1.test/goods/1')+HITS('https://r2.test/goods/1')+HITS('https://r3.test/goods/1'),/쉬어/.test(a[3])&&/쉬어/.test(again),HITS('https://r4.test/goods/1'),a[4],no(go)]}""", [OPEN, RULE, BANNED])
+        check("robots.txt가 막았거나 확인하지 못하면 상품 페이지에 접속하지 않음 · 429면 쉼 · 막힌 곳으로 넘어가면 버림", r, [True, True, True, 0, True, 1, "읽음", True])
+        r = pg.evaluate("""async([OPEN,RULE,BAN])=>{const s=window.__shop,P=['/member/agreement.html','/policies/terms-of-service','/service/agreement.php','/shop/agreement.html','/customer/rule-page'];const T=window.archiveRules.termsOf;
+          P.forEach((p,i)=>{const h='https://t'+i+'.test';s[h+'/robots.txt']=OPEN;s[h+'/']=i===4?"<a href='"+p+"'>이용약관</a>":'<html>첫 화면</html>';s[h+p]=BAN;s[h+'/goods/1']='<html>상품</html>'});
+          const MENU='<html><body><div>'+'신상 베스트 상품 '.repeat(60)+'</div><p>페이지를 찾을 수 없습니다</p><div>이용약관</div></body></html>',KEEP=RULE.replace('</h1>','</h1><p>로봇이 아닙니다 확인을 거칩니다. 이메일 무단수집을 거부합니다.</p>');
+          s['https://t5.test/robots.txt']=OPEN;s['https://t5.test/']="<a href='/x/rule'>이용약관</a>";s['https://t5.test/x/rule']=KEEP;
+          s['https://t6.test/robots.txt']=OPEN;s['https://t6.test/']=MENU;for(const p of P)s['https://t6.test'+p]=MENU;
+          const got=await Promise.all([0,1,2,3,4,5,6].map(i=>T('https://t'+i+'.test').then(t=>t.result)));const rd=await Promise.all([0,1,2,3,4].map(i=>READ('https://t'+i+'.test/goods/1')));
+          const st=JSON.parse(localStorage.getItem('archive-shops'));return [got,rd.every(x=>/약관/.test(x)),[0,1,2,3,4].reduce((a,i)=>a+HITS('https://t'+i+'.test/goods/1'),0),Object.keys(st.terms).length>=7]}""", [OPEN, RULE, BANNED])
+        check("약관에 자동 수집 금지가 있으면 접속하지 않음 (약관 주소 5가지 · 여러 곳을 동시에) · 비슷한 말이나 메뉴 글자에는 안 속음", r, [["ban"] * 5 + ["clear", "unknown"], True, 0, True])
+        r = pg.evaluate("""async()=>{const put=(o,t)=>{const st=JSON.parse(localStorage.getItem('archive-shops'));st.terms[o]=t;localStorage.setItem('archive-shops',JSON.stringify(st))};put('https://www.w1.test',{result:'ban',at:Date.now()});window.__shop['https://w1.test/goods/1']='<html>상품</html>';const a=await READ('https://w1.test/goods/1');
+          window.__shop['https://w2.test/robots.txt']='';window.__shop['https://w2.test/']='<html></html>';put('https://w2.test',{result:'ban',snip:'로봇',at:1,old:true});const t=await window.archiveRules.termsOf('https://w2.test');return [/약관/.test(a),t.result]}""")
+        check("www 주소에서 금지면 www 없는 주소도 금지 · 이번에 약관을 못 찾아도 금지를 풀지 않음", r, [True, "ban"])
+        r = pg.evaluate("""async()=>{const h='https://t0.test/',n=HITS(h);window.BRAND_SEED=[['가짜','gajja',h,[]]];const a=await READ(h),o=await window.archiveSeed.seedOfficial({ko:'가짜',en:'gajja'});return [/약관/.test(a),o,n,HITS(h)-n]}""")
+        check("금지로 아는 쇼핑몰은 공식몰을 찾을 때도 첫 화면을 다시 열지 않음", r, [True, "https://t0.test", 1, 0])
+        pg.close()
+
+        pg = phone(b, errs)
+        r = pg.evaluate(big("""async([OPEN,RULE])=>{const s=window.__shop,B='https://img.@BIG1@/x.jpg',I=window.archiveRules.getImageBlob,get=async u=>{try{await I(u);return true}catch(e){return false}};s['https://i1.test/robots.txt']='User-agent: *\\nDisallow: /secret/';s['https://i2.test/robots.txt']='User-agent: *\\nDisallow: /';
+          const a=await get('https://i1.test/1.jpg'),b=await get('https://i1.test/secret/1.jpg'),c=await get('https://i2.test/1.jpg'),d=await get(B);return [a,b,c,d,HITS('https://i1.test/secret/1.jpg')+HITS('https://i2.test/1.jpg')+HITS(B)]}"""), [OPEN, RULE])
+        check("사진도 같은 규칙: 사진 서버의 robots.txt가 막은 사진 · 큰 플랫폼 사진은 받지 않음", r, [True, False, False, False, 0])
+        r = pg.evaluate(big("""async([SH])=>{const s=window.__shop,B='https://www.@BIG1@/p/1';s['https://'+SH+'/a']={status:302,headers:{Location:B},data:''};s['https://'+SH+'/b']={status:302,headers:{location:'https://shop.test/p/2'},data:''};s[B]='<html>비밀</html>';
+          const a=await window.archiveResolve('https://'+SH+'/a'),c=await window.archiveResolve('https://'+SH+'/b');return [a===B,c,HITS(B),HITS('https://shop.test/p/2')]}"""), [SHORTS[4]])
+        check("짧은 링크는 넘어가는 주소만 보고 그 페이지에는 접속하지 않음", r, [True, "https://shop.test/p/2", 0, 0])
+        r = pg.evaluate(big("""()=>{const now=Date.now();localStorage.setItem('archive-shops',JSON.stringify({ok:['https://a.test'],off:[],terms:{'https://a.test':{result:'clear',at:now},'https://b.test':{result:'ban',at:now}},robots:{'https://a.test':{dis:['/no/'],allow:[],at:now}}}));
+          ITEMS.length=0;ITEMS.push({id:'w1',kind:'wish',c:'top',name:'알림 옷',alert:{price:true,target:100000},sellers:['https://a.test/1','https://a.test/no/1','https://b.test/1','https://c.test/1','https://www.@BIG1@/1'].map(url=>({url,shop:'s',price:'$150'}))});
+          const w=window.archiveWatch.list();return [w[0].sellers.map(x=>x.url),w[0].sellers[0].target<100&&w[0].sellers[0].target>50]}"""))
+        check("꺼져 있을 때 도는 알림에는 약관을 확인한 쇼핑몰만 넘김 · 목표 가격은 판매처의 통화로", r, [["https://a.test/1"], True])
+        pg.close()
+
+        # 폰이 혼자 도는 재고 확인(native/ShopRules.java): 자바가 있는 곳(GitHub 등)에서만
+        jc = shutil.which("javac")
+        if jc:
+            out = tempfile.mkdtemp()
+            subprocess.run([jc, "-nowarn", "-encoding", "UTF-8", "-d", out, str(ROOT / "native" / "ShopRules.java"), str(ROOT / "tests" / "ShopRulesTest.java")], check=True, capture_output=True)
+            jr = subprocess.run([str(pathlib.Path(jc).with_name("java" + pathlib.Path(jc).suffix)), "-cp", out, "com.archive.myclothes.ShopRulesTest"], capture_output=True, timeout=120)
+            shutil.rmtree(out, ignore_errors=True)
+            got = dict(x.split("=", 1) for x in jr.stdout.decode("utf-8").splitlines() if "=" in x)
+            no, off = "Blocked:robots.txt가 막은 주소", "Blocked:robots.txt를 확인하지 못함"
+            check("폰이 혼자 확인할 때도 같은 규칙 (자바)", got, {"묶음": "false,true,true", "앱이름": "false,true", "모양": "false,true,false", "한글": "false,false,/a%2Fb상", "보통": "one,two", "간격": "true", "막힘": no, "막힌 곳으로 넘어감": no,
+                  "같은 곳으로 넘어감": "two", "다른 곳으로 넘어감": "Blocked:다른 쇼핑몰로 넘어가는 주소", "옛 문자셋": "true", "비밀 주소 접속": "false", "다른 쇼핑몰 접속": "false", "robots 읽은 횟수": "1", "robots 없음(404)": "page", "robots 서버 오류": off + " / " + off,
+                  "그때 상품 접속": "false", "429": "Blocked:쇼핑몰이 쉬어 달래요 / Blocked:쉬는 중인 쇼핑몰", "429 접속 횟수": "1", "쉬는 시간": "true", "연결 안 됨": off, "가격 숫자": "115.5,1380000.0,0.0,500.0", "가격 내림": "true,false,false,false,true"})
+        else:
+            print("  - 폰이 혼자 확인할 때의 규칙(자바): 이 컴퓨터에 자바가 없어 건너뜀")
+
+        # ---- 캡처 저장: 표를 못 읽어도 사진은 남기고, 긴 캡처는 나눠 읽기 ----
+        pg = b.new_page()
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.add_init_script("""window.__calls=0;window.Capacitor={isNativePlatform:()=>true,Plugins:{ArchiveOcr:{read:async o=>{if(window.__W)return {words:window.__W,text:window.__W.map(w=>w.t).join(' ')};
+          const im=new Image();await new Promise(ok=>{im.onload=ok;im.src=o.data});const c=document.createElement('canvas');c.width=im.naturalWidth;c.height=im.naturalHeight;const x=c.getContext('2d');x.drawImage(im,0,0);window.__calls++;
+          const px=x.getImageData(150,0,1,c.height).data,words=[];let s=-1;for(let y=0;y<=c.height;y++){const on=y<c.height&&px[y*4]<128;if(on&&s<0)s=y;if(!on&&s>=0){words.push({t:'bar',x:100,y:s,w:100,h:y-s});s=-1}}return {words,text:words.map(w=>w.t).join(' '),w:c.width,h:c.height}}}}};""")
+        pg.goto(INDEX); pg.wait_for_timeout(1000)
+        r = pg.evaluate("""async()=>{const at=[300,2380,2500,2560,5000,7300,8900],c=document.createElement('canvas');c.width=1080;c.height=9000;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,1080,9000);x.fillStyle='#000';for(const y of at)x.fillRect(100,y,100,40);const d=c.toDataURL('image/jpeg',0.9);
+          const o=await window.archiveShot.ocr(d),k=new Image();await new Promise(async ok=>{k.onload=ok;k.src=await window.archiveShot.keep(d)});return [o.words.length,o.words.every((w,i)=>Math.abs(w.y-at[i])<6),window.__calls>1,k.naturalWidth,k.naturalHeight]}""")
+        check("아주 긴 캡처: 나눠 읽어도 글자 자리가 맞고, 작은 글자가 보이는 크기로 저장", r, [7, True, True, 1080, 9000])
+        W = lambda *a: words([(t, x, y, 60, 34) for t, x, y in a])
+        table = W(("SIZE", 60, 720), ("M", 350, 720), ("L", 635, 720), ("어깨", 60, 790), ("51", 350, 790), ("52", 635, 790), ("총장", 60, 860), ("96", 350, 860), ("97", 635, 860))
+        broken = W(("어깨", 60, 300), ("총장", 60, 700), ("안내", 60, 900))
+        goods = words([("Long", 60, 900, 80, 40), ("Sleeve", 150, 900, 100, 40), ("Tee", 260, 900, 60, 40), ("59,000원", 60, 980, 140, 40)])
+        r = pg.evaluate("""async([C,B,G])=>{const w=ms=>new Promise(r=>setTimeout(r,ms)),J='data:image/jpeg;base64,AAAA',it=i=>ITEMS.find(x=>x.id===i),S=window.archiveShot,end=(d,s)=>String(d||'').endsWith(s),out=[];const o=document.getElementById('ob');if(o)o.hidden=true;
+          ITEMS.push({id:'a1',kind:'wish',c:'outer',name:'A',photo:'data:image/png;base64,PROD',sellers:[]});openDetail('a1');window.__W=B;await S.from(J+'1');out.push(end(it('a1').chartImg,'AAAA1')&&!it('a1').chart&&end(it('a1').photo,'PROD'));
+          await S.from(J+'2');out.push(end(it('a1').chartImg,'AAAA1'));window.__W=G;await S.from(J+'3');await w(200);out.push(rec.classList.contains('on')&&$('fPrice').value==='59,000'&&end(it('a1').chartImg,'AAAA1'));closeRec();
+          ITEMS.push({id:'a2',kind:'wish',c:'outer',name:'B',sellers:[{shop:'o',url:'https://off.test/p/1'}],chartFail:true});localStorage.setItem('archive-chartwait',JSON.stringify({id:'a2',until:Date.now()+60000}));
+          window.__W=B;await window.archiveChartShared(J+'4');out.push(end(it('a2').chartImg,'AAAA4')&&!!localStorage.getItem('archive-chartwait'));window.__W=C;await window.archiveChartShared(J+'6');out.push([end(it('a2').chartImg,'AAAA6'),it('a2').chart.cols.join(),!!it('a2').chartFail]);return out}""", [table, broken, goods])
+        check("사이즈표 캡처: 못 읽어도 사진 저장 · 이미 있는 사진은 안 바꿈 · 상품 캡처는 새 기록 · 다시 공유하면 표까지", r, [True, True, True, True, [True, "M,L", False]])
+        pg.close()
+
+        # ---- 가격 · 통화, 화면 안전 ----
+        print("가격 · 화면 안전")
+        pg = phone(b, errs, setup="localStorage.setItem('archive-prefs',JSON.stringify({curs:['KR','EU']}));")
+        r = pg.evaluate("""async()=>{const out=[$('cur').textContent];for(const p of ['€120','£89.90','CNY 500','$115.50','₩1,380,000']){ITEMS.length=0;ITEMS.push({id:'p1',kind:'wish',c:'top',s:'',name:'옷',price:p,sellers:[],upd:1});openDetail('p1');document.querySelector('#dtEdit').click();await nap(60);$('fMemo').value='메모';$('recSave').click();await nap(60);out.push(ITEMS[0].price===p&&ITEMS[0].memo==='메모')}
+          openRec();out.push(nowCur());$('fPrice').value='100,000';const eu=[...$('cur').children].find(x=>x.textContent==='€');eu.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));eu.click();await nap(400);out.push(priceNum($('fPrice').value)>20&&priceNum($('fPrice').value)<200);closeRec();
+          out.push([priceDrop('$120','$115.50'),priceDrop('$115.50','$120'),priceDrop('₩150,000','$99'),priceDrop('₩150,000','₩140,000',100000),priceDrop('₩150,000','₩99,000',100000)]);return out}""")
+        check("다른 통화 가격도 수정 · 저장됨 · 고른 통화는 다시 켜도 남음 · 값이 내려갔는지는 같은 통화끼리만", r, ["₩€", True, True, True, True, True, "₩", True, [True, False, False, False, True]])
+        r = pg.evaluate("""async()=>{const X='x"><img src=x onerror=window.__pwn=1>';ITEMS.length=0;ITEMS.push({id:X,kind:'wish',c:'top',s:X,name:'이상한 번호',date:X,price:'₩1',sellers:[{shop:'s',url:'javascript:window.__pwn=2',price:'₩1'}],care:[{id:X,t:X,d:X,memo:X}],upd:1});BR.brands.push({id:X,name:'b',links:[{label:X,url:'https://a.test/'}],shops:[]});CATS.push({id:X,k:X,name:'이상한 칸',subs:[]});
+          renderPins();updateCounts();openDetail(X);await nap(100);const seen=!!document.querySelector('#dtEdit');BR.tab='brand';openBR();await nap(100);if(typeof renderDrawer==='function')renderDrawer();const op=[];window.open=u=>{op.push(u);return null};document.querySelectorAll('a[href^="javascript"]').forEach(a=>op.push(a.href));await nap(300);
+          const f=new DataTransfer();f.items.add(new File(['x'],'a.png',{type:'image/png'}));const d=new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:f});document.body.dispatchEvent(d);return [seen,window.__pwn||0,op.length,d.defaultPrevented]}""")
+        check("기록 속 이상한 글자를 화면 코드로 실행하지 않음 · 웹 주소가 아닌 링크는 안 엶 · 사진을 잘못 떨어뜨려도 앱이 안 닫힘", r, [True, 0, 0, True])
         pg.close()
 
         print("기타 화면")

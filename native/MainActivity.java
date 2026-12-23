@@ -78,6 +78,12 @@ public class MainActivity extends BridgeActivity implements ModifiedMainActivity
     // 플러그인이 MainActivity 수정 여부를 확인하는 용도. 비워둬야 해요.
     public void IHaveModifiedTheMainActivityForTheUseWithSocialLoginPlugin() {}
 
+    /** 보통 사진은 긴 쪽 2600까지 · 세로로 긴 캡처는 글자가 보이게 너비 1080까지만 줄여요 (www의 shrink와 같은 규칙) */
+    static float shotScale(int w, int h) {
+        if (h > w * 3) return Math.min(1f, Math.min(1080f / w, 16000f / h));
+        return Math.min(1f, 2600f / Math.max(w, h));
+    }
+
     /** 재입고 알림을 눌러서 열면, 앱이 그 옷을 바로 보여줄 수 있게 기억해요 */
     private void rememberOpen(Intent intent) {
         if (intent == null) return;
@@ -95,11 +101,16 @@ public class MainActivity extends BridgeActivity implements ModifiedMainActivity
             try {
                 Uri u = intent.getParcelableExtra(Intent.EXTRA_STREAM);
                 if (u != null) {
+                    // 아주 큰 사진은 처음부터 작게 열어요 (메모리가 모자라 앱이 꺼지지 않게)
+                    BitmapFactory.Options op = new BitmapFactory.Options(); op.inJustDecodeBounds = true;
+                    try (InputStream in = getContentResolver().openInputStream(u)) { BitmapFactory.decodeStream(in, null, op); }
+                    op.inJustDecodeBounds = false; op.inSampleSize = 1;
+                    while ((long) (op.outWidth / op.inSampleSize) * (op.outHeight / op.inSampleSize) > 40_000_000L) op.inSampleSize *= 2;
                     Bitmap bmp;
-                    try (InputStream in = getContentResolver().openInputStream(u)) { bmp = BitmapFactory.decodeStream(in); }
+                    try (InputStream in = getContentResolver().openInputStream(u)) { bmp = BitmapFactory.decodeStream(in, null, op); }
                     if (bmp != null) {
-                        int mx = Math.max(bmp.getWidth(), bmp.getHeight());
-                        if (mx > 2600) { float k = 2600f / mx; bmp = Bitmap.createScaledBitmap(bmp, Math.round(bmp.getWidth() * k), Math.round(bmp.getHeight() * k), true); }
+                        float k = shotScale(bmp.getWidth(), bmp.getHeight());
+                        if (k < 1f) bmp = Bitmap.createScaledBitmap(bmp, Math.round(bmp.getWidth() * k), Math.round(bmp.getHeight() * k), true);
                         ByteArrayOutputStream bo = new ByteArrayOutputStream();
                         bmp.compress(Bitmap.CompressFormat.JPEG, 90, bo);
                         File f = new File(getCacheDir(), "share_img.txt");
@@ -107,7 +118,7 @@ public class MainActivity extends BridgeActivity implements ModifiedMainActivity
                         getSharedPreferences(AlertWorker.PREF, MODE_PRIVATE).edit().putString("shareImg", f.getAbsolutePath()).apply();
                     }
                 }
-            } catch (Exception e) { Log.w("Archive", "share image", e); }
+            } catch (Exception | OutOfMemoryError e) { Log.w("Archive", "share image", e); }
             intent.setAction(Intent.ACTION_MAIN);
         }
         if (Intent.ACTION_SEND.equals(intent.getAction())) {

@@ -17,14 +17,16 @@ window.ARCHIVE_NATIVE=NATIVE;
 const DBN="archive",VER=1;let db=null;
 function openDB(){return new Promise((ok,no)=>{const r=indexedDB.open(DBN,VER);
   r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains("items"))d.createObjectStore("items",{keyPath:"id"});if(!d.objectStoreNames.contains("photos"))d.createObjectStore("photos");if(!d.objectStoreNames.contains("meta"))d.createObjectStore("meta")};
-  r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}
+  r.onsuccess=()=>{const d=r.result;d.onclose=()=>{if(db===d)db=null};ok(d)};r.onerror=()=>no(r.error)})}
 const tx=(st,mode)=>db.transaction(st,mode);
 const reqP=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
-const getAll=st=>reqP(tx(st,"readonly").objectStore(st).getAll());
-const getKeys=st=>reqP(tx(st,"readonly").objectStore(st).getAllKeys());
-const getOne=(st,k)=>reqP(tx(st,"readonly").objectStore(st).get(k));
+const dbReady=async()=>{if(!db)db=await openDB()};
+const getAll=async st=>{await dbReady();return reqP(tx(st,"readonly").objectStore(st).getAll())};
+const getKeys=async st=>{await dbReady();return reqP(tx(st,"readonly").objectStore(st).getAllKeys())};
+const getOne=async(st,k)=>{await dbReady();return reqP(tx(st,"readonly").objectStore(st).get(k))};
 
-function hashStr(s){let h1=0xdeadbeef,h2=0x41c6ce57;const step=Math.max(1,Math.floor(s.length/4000));
+/* all=true: 글자를 하나도 빼지 않고 봐요 (동기화에서 바뀐 게 있나 볼 때) · 기본은 사진 번호용이라 긴 글은 띄엄띄엄 봐요 */
+function hashStr(s,all){let h1=0xdeadbeef,h2=0x41c6ce57;const step=all?1:Math.max(1,Math.floor(s.length/4000));
   for(let i=0;i<s.length;i+=step){const c=s.charCodeAt(i);h1=Math.imul(h1^c,2654435761);h2=Math.imul(h2^c,1597334677)}
   h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);
   return "p"+s.length.toString(36)+"_"+(4294967296*(2097151&h2)+(h1>>>0)).toString(36)}
@@ -36,9 +38,13 @@ function toRef(u){if(typeof u!=="string"||!u.startsWith("data:"))return u;let k=
 function packItem(it){const o=JSON.parse(JSON.stringify(it,(k,v)=>k==="photo"||k==="chartImg"?undefined:k==="photos"?undefined:v));
   PF.forEach(f=>{if(it[f])o[f]=toRef(it[f])});if(Array.isArray(it.photos))o.photos=it.photos.map(toRef);return o}
 let saving=null,again=false;
-async function persist(){if(!db)return;if(saving){again=true;return saving}
+/* 저장된 기록을 다 읽기 전에는 저장하지 않아요: 덜 읽은 목록으로 저장하면 아직 안 읽은 옷이 '지운 옷'으로 처리돼요 */
+let loaded=false,loadBad=false,loadedOk;const loadedP=new Promise(ok=>{loadedOk=ok});const setLoaded=()=>{loaded=true;loadedOk()};
+let reopened=0;
+async function persist(){if(!loaded){if(loadBad&&typeof toast==="function")toast("기록을 읽지 못해서 저장도 멈췄어요 · 앱을 완전히 닫았다가 다시 열어 주세요");return}if(saving){again=true;return saving}
   /* 먼저 한 박자 쉬어요: 저장이 바로 실패하면 'saving' 표시가 영영 안 지워져서 그 뒤 저장이 모두 멈췄어요 */
   saving=(async()=>{await null;try{
+    await dbReady();
     const t=tx(["items","photos"],"readwrite"),IS=t.objectStore("items"),PS=t.objectStore("photos");
     /* '저장됨' 표시는 저장이 실제로 끝난 뒤에만 남겨요 (저장 공간이 꽉 차서 실패하면 다음에 다시 저장) */
     const ids=new Set(),doneJ=[],doneK=new Set(),gone=[];
@@ -47,32 +53,41 @@ async function persist(){if(!db)return;if(saving){again=true;return saving}
       for(const u of urls){const k=photoKey.get(u)||hashStr(u);photoKey.set(u,k);if(!knownPhotos.has(k)&&!doneK.has(k)){PS.put(u,k);doneK.add(k)}}}
     for(const id of [...savedJson.keys()])if(!ids.has(id)){IS.delete(id);gone.push(id)}
     await new Promise((ok,no)=>{t.oncomplete=ok;t.onerror=()=>no(t.error);t.onabort=()=>no(t.error)});
-    doneJ.forEach(([id,j])=>savedJson.set(id,j));doneK.forEach(k=>knownPhotos.add(k));gone.forEach(id=>savedJson.delete(id));
-  }catch(e){console.warn("save failed",e);if(typeof toast==="function")toast("저장 중 문제가 생겼어요 · 저장 공간을 확인해 주세요")}
+    doneJ.forEach(([id,j])=>savedJson.set(id,j));doneK.forEach(k=>knownPhotos.add(k));gone.forEach(id=>savedJson.delete(id));reopened=0;
+  }catch(e){console.warn("save failed",e);
+    /* 저장소 연결이 끊긴 경우: 다시 열어서 한 번 더 저장해요 */
+    if(e&&e.name==="InvalidStateError"&&!reopened){reopened=1;db=null;again=true}
+    else if(typeof toast==="function")toast("저장 중 문제가 생겼어요 · 저장 공간을 확인해 주세요")}
   finally{saving=null;if(again){again=false;persist()}}})();return saving}
 let tmr=0;function persistSoon(){clearTimeout(tmr);tmr=setTimeout(persist,250)}
 window.archivePersist=persist;
 
-async function cleanupPhotos(){try{const used=new Set();for(const it of ITEMS){[...PF.map(f=>it[f]),...(it.photos||[])].forEach(u=>{if(typeof u==="string"&&u.startsWith("data:"))used.add(photoKey.get(u))})}
-  const keys=await getKeys("photos");const t=tx("photos","readwrite");keys.forEach(k=>{if(!used.has(k)){t.objectStore("photos").delete(k);knownPhotos.delete(k)}})}catch(e){}}
+async function cleanupPhotos(){try{const keys=await getKeys("photos");
+  /* 번호(idb:)만 남은 사진은 이번에 못 읽었을 뿐 쓰는 사진이에요 → 지우지 않아요 */
+  const used=new Set();for(const it of ITEMS){[...PF.map(f=>it[f]),...(it.photos||[])].forEach(u=>{if(typeof u!=="string")return;if(u.startsWith("data:"))used.add(photoKey.get(u)||hashStr(u));else if(u.startsWith("idb:"))used.add(u.slice(4))})}
+  const t=tx("photos","readwrite");keys.forEach(k=>{if(!used.has(k)){t.objectStore("photos").delete(k);knownPhotos.delete(k)}})}catch(e){}}
 
 async function load(){
-  try{db=await openDB()}catch(e){console.warn(e);toast("기록 저장소를 열지 못했어요");return}
-  const seeded=await getOne("meta","seeded");
-  if(!seeded){await persist();await reqP(tx("meta","readwrite").objectStore("meta").put(Date.now(),"seeded"));return}
-  const rows=await getAll("items");const keys=await getKeys("photos");keys.forEach(k=>knownPhotos.add(k));
-  const cache=new Map();const res=async v=>{if(typeof v!=="string"||!v.startsWith("idb:"))return v;const k=v.slice(4);if(!cache.has(k)){const d=await getOne("photos",k);cache.set(k,d||v);if(d)photoKey.set(d,k)}return cache.get(k)}; /* 이 기기에 아직 없는 사진은 번호(idb:)를 그대로 둬요 → 동기화 때 드라이브에서 받아요 */
+  try{db=await openDB()}catch(e){console.warn(e);loadBad=true;toast("기록 저장소를 열지 못했어요");return}
+  /* 한 번 못 읽으면 저장소를 다시 열어서 한 번 더 */
+  const twice=async f=>{try{return await f()}catch(e){console.warn(e);await new Promise(r=>setTimeout(r,300));try{db=await openDB()}catch(x){}return await f()}};
+  let seeded,rows,keys;
+  try{seeded=await twice(()=>getOne("meta","seeded"));if(seeded){rows=await twice(()=>getAll("items"));keys=await twice(()=>getKeys("photos"))}}
+  catch(e){loadBad=true;toast("기록을 읽지 못했어요 · 앱을 완전히 닫았다가 다시 열어 주세요");throw e}
+  if(!seeded){setLoaded();await persist();await reqP(tx("meta","readwrite").objectStore("meta").put(Date.now(),"seeded"));return}
+  keys.forEach(k=>knownPhotos.add(k));
+  const cache=new Map();const res=async v=>{if(typeof v!=="string"||!v.startsWith("idb:"))return v;const k=v.slice(4);if(!cache.has(k)){let d=null;try{d=await twice(()=>getOne("photos",k))}catch(e){/* 사진 하나를 못 읽어도 옷 기록은 모두 보여요 */}cache.set(k,d||v);if(d)photoKey.set(d,k)}return cache.get(k)}; /* 이 기기에 아직 없는 사진은 번호(idb:)를 그대로 둬요 → 동기화 때 드라이브에서 받아요 */
   const out=[];
   for(const r of rows){savedJson.set(r.id,JSON.stringify(r));const it={...r};for(const f of PF)if(it[f])it[f]=await res(it[f]);if(Array.isArray(it.photos))it.photos=(await Promise.all(it.photos.map(res))).filter(Boolean);out.push(it)}
-  const order=(await getOne("meta","order"))||[];const pos=new Map(order.map((id,i)=>[id,i]));
+  const order=(await getOne("meta","order").catch(()=>null))||[];const pos=new Map(order.map((id,i)=>[id,i]));
   out.sort((a,b)=>(pos.has(a.id)?pos.get(a.id):-1)-(pos.has(b.id)?pos.get(b.id):-1));
-  ITEMS.splice(0,ITEMS.length,...out);
+  ITEMS.splice(0,ITEMS.length,...out);setLoaded();
   if(typeof renderPins==="function")renderPins();if(typeof updateCounts==="function")updateCounts();
   cleanupPhotos();
 }
 /* 순서도 저장 */
 const _persist=persist;
-async function persistAll(){await _persist();try{await reqP(tx("meta","readwrite").objectStore("meta").put(ITEMS.map(x=>x.id),"order"))}catch(e){}}
+async function persistAll(){await _persist();if(!loaded)return;try{await reqP(tx("meta","readwrite").objectStore("meta").put(ITEMS.map(x=>x.id),"order"))}catch(e){}}
 function hook(name){const f=window[name];if(typeof f!=="function")return;window[name]=function(){const r=f.apply(this,arguments);clearTimeout(tmr);tmr=setTimeout(persistAll,250);return r}}
 ["renderPins","updateCounts","openDetail","closeEd","closeRec","closeDetail"].forEach(hook);
 document.addEventListener("visibilitychange",()=>{if(document.hidden)persistAll()});
@@ -103,41 +118,61 @@ function httpBounce(url,r){if(!/^https:/i.test(url)||!r||r.status<300||r.status>
 const CERT_ERR=/not verified|certificate|SSLHandshake|SSLPeerUnverified|CertPathValidator|Trust anchor|hostname.*mismatch|ERR_CERT/i;
 function certFallback(url,e){if(!/^https:/i.test(url)||!CERT_ERR.test(String(e&&e.message||e)))return "";const h=hostOf(url);if(!h||httpOnlySet().has(h))return "";markHttpOnly(h);return "http://"+String(url).slice(8)}
 window.archiveHttpOnly={httpOnlySet,markHttpOnly,toHttps,httpBounce:(u,r)=>httpBounce(u,r),certFallback:(u,e)=>certFallback(u,e)};
-async function getText(url,ua){
+/* 앱이 쓰는 공개 서비스(업데이트 · 환율 · 드라이브)는 쇼핑몰이 아니라서 쇼핑몰 규칙을 묻지 않아요 */
+const SERVICE=/(^|\.)(github\.com|githubusercontent\.com|frankfurter\.app|frankfurter\.dev|googleapis\.com|jsdelivr\.net)$/i;
+const ruleErr=(m,k)=>{const e=new Error(m);e[k||"noFetch"]=true;return e};
+/* 같은 쇼핑몰에는 정해진 시간에 한 번만 (옷이 많아져도 쇼핑몰에 부담 · 차단 안 되게) */
+async function turn(k,ms){const now=Date.now(),next=Math.max(now,(getText.last[k]||0)+ms);getText.last[k]=next;if(next>now)await new Promise(r=>setTimeout(r,next-now))}
+function pausedCheck(h){const pz=hostPaused(h);if(pz)throw ruleErr("쇼핑몰이 잠깐 쉬어 달래요 · "+Math.ceil(pz/60000)+"분 뒤 다시","paused")}
+/* '요청이 너무 많다'고 하면 정해 준 시간만큼 쉬어요 */
+function tooBusy(r,h){if(r.status===429||r.status===503&&hdrOf(r,"retry-after")){const ra=parseInt(hdrOf(r,"retry-after"),10);pauseHost(h,(ra>0&&ra<86400?ra:3600)*1000);throw ruleErr("쇼핑몰이 잠깐 쉬어 달래요(HTTP "+r.status+") · 나중에 다시","paused")}}
+/* 쇼핑몰에 접속하기 전에 꼭 여기서 물어봐요: 큰 플랫폼 · 구글 · 쉬는 중 · robots.txt · 약관 (안 되면 이유와 함께 멈춤)
+   how: page 보통 페이지(약관까지) · home 첫 화면(금지로 아는 곳은 안 열어요) · rule 약관을 확인하는 중(약관은 건너뜀) · robots robots.txt 자체 · img 사진 */
+async function askRules(u,how){
+  if(noFetch(u.href)||GSEARCH.test(u.hostname))throw ruleErr("이 쇼핑몰은 앱이 읽지 않는 곳이에요");
+  if(SHORT.test(u.hostname))throw ruleErr("공유 링크는 진짜 주소로 바꾼 뒤 읽어요");
+  pausedCheck(u.hostname);if(how==="robots")return null;
+  const rr=await robotsRules(u.origin);if(!robotsOk(rr,u.pathname+u.search))throw ruleErr("robots.txt로 프로그램 접근을 막아 둔 주소예요");
+  if(how==="rule")return rr;
+  const t=how==="page"&&Http?await termsOf(u.origin):termsNow(u.origin);
+  if(t&&t.result==="ban")throw ruleErr("약관에서 앱이 자동으로 읽는 걸 막아 둔 쇼핑몰이에요");
+  return rr}
+async function getText(url,ua,rule){
   url=toHttps(url);
   if(window.__testPages&&url in window.__testPages){const v=window.__testPages[url];if(v===null)throw new Error("404");return v}
-  /* 모든 쇼핑몰 주소는 robots.txt가 허용할 때만 읽어요 (검색 · 첫 화면 · 사이트맵 · 상품 페이지 모두) · robots.txt 자체와 앱이 쓰는 공개 서비스는 제외 */
-  {let u0=null;try{u0=new URL(url)}catch(e){}
-    if(u0&&!/\/robots\.txt$/i.test(u0.pathname)&&!/(^|\.)(github\.com|githubusercontent\.com|frankfurter\.app|frankfurter\.dev|googleapis\.com|jsdelivr\.net)$/i.test(u0.hostname)){
-      if(typeof noFetch==="function"&&noFetch(url)){const e=new Error("이 쇼핑몰은 앱이 읽지 않는 곳이에요");e.noFetch=true;throw e}
-      if(typeof SHORT!=="undefined"&&SHORT.test(u0.hostname)){const e=new Error("공유 링크는 진짜 주소로 바꾼 뒤 읽어요");e.noFetch=true;throw e}
-      {const pz=hostPaused(u0.hostname);if(pz){const e=new Error("쇼핑몰이 잠깐 쉬어 달래요 · "+Math.ceil(pz/60000)+"분 뒤 다시");e.paused=true;throw e}}
-      let rr=null;try{rr=await robotsRules(u0.origin)}catch(e){}
-      if(rr&&!robotsOk(rr,u0.pathname+u0.search)){const e=new Error("robots.txt로 프로그램 접근을 막아 둔 주소예요");e.noFetch=true;throw e}}}
-  /* 같은 쇼핑몰에는 1.2초에 한 번만 (옷이 많아져도 쇼핑몰에 부담 · 차단 안 되게) */
-  {let h="";try{h=new URL(url).hostname}catch(e){}if(h){const now=Date.now(),next=Math.max(now,(getText.last[h]||0)+1200);getText.last[h]=next;if(next>now)await new Promise(r=>setTimeout(r,next-now))}}
+  /* 모든 쇼핑몰 주소는 규칙이 허용할 때만 읽어요 (검색 · 첫 화면 · 사이트맵 · 상품 페이지 모두) */
+  let u0=null;try{u0=new URL(url)}catch(e){throw new Error("주소가 올바르지 않아요")}
+  const host=u0.hostname,shop=!SERVICE.test(host),how=/^\/robots\.txt$/i.test(u0.pathname)?"robots":rule?"rule":u0.pathname==="/"&&!u0.search?"home":"page";let gap=1200;
+  if(shop){const rr=await askRules(u0,how);if(rr&&rr.delay)gap=Math.max(gap,rr.delay*1000)}
+  await turn(host,gap);if(shop)pausedCheck(host);
   if(Http){let r;try{r=await Http.get({url,headers:{"User-Agent":ua||uaFor(url),"Accept":"text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8","Accept-Language":"ko-KR,ko;q=0.9,ja;q=0.7,en;q=0.6"},responseType:"text",connectTimeout:15000,readTimeout:20000})}
-      catch(e){const to=certFallback(url,e);if(to)return await getText(to,ua);throw e}
-    if(r.status===429||r.status===503&&hdrOf(r,"retry-after")){const ra=parseInt(hdrOf(r,"retry-after"),10);let h="";try{h=new URL(url).hostname}catch(e){}pauseHost(h,(ra>0&&ra<86400?ra:3600)*1000);const e=new Error("쇼핑몰이 잠깐 쉬어 달래요(HTTP "+r.status+") · 나중에 다시");e.paused=true;throw e}
-    if(r.status>=400)throw new Error("HTTP "+r.status);
-    {const to=httpBounce(url,r);if(to)return await getText(to,ua)}
-    /* 주소가 다른 곳으로 넘어갔으면 도착한 곳도 같은 규칙(큰 플랫폼 · robots.txt)으로 확인 · 안 되면 받은 내용은 버려요 */
-    if(r.url&&r.url!==url){let f=null;try{f=new URL(r.url)}catch(e){}
-      if(f&&(typeof noFetch==="function"&&noFetch(r.url)||/(^|\.)google\.[a-z.]+$/i.test(f.hostname)&&!/googleapis/.test(f.hostname))){const e=new Error("이 쇼핑몰은 앱이 읽지 않는 곳이에요");e.noFetch=true;throw e}
-      if(f&&/^https?:$/.test(f.protocol)){let rr=null;try{rr=await robotsRules(f.origin)}catch(e){}if(rr&&!robotsOk(rr,f.pathname+f.search)){const e=new Error("robots.txt로 프로그램 접근을 막아 둔 주소예요");e.noFetch=true;throw e}}}
+      catch(e){const to=certFallback(url,e);if(to)return await getText(to,ua,rule);throw e}
+    tooBusy(r,host);
+    if(r.status>=400){const e=new Error("HTTP "+r.status);e.status=r.status;throw e}
+    {const to=httpBounce(url,r);if(to)return await getText(to,ua,rule)}
+    /* 주소가 다른 곳으로 넘어갔으면 도착한 곳도 같은 규칙으로 확인 · 안 되면 받은 내용은 버려요 */
+    if(shop&&r.url&&r.url!==url){let f=null;try{f=new URL(r.url)}catch(e){}if(f&&/^https?:$/.test(f.protocol))await askRules(f,how)}
     {const txt=typeof r.data==="string"?r.data:JSON.stringify(r.data);const cs=legacyCharset(hdrOf(r,"content-type"),txt);
       /* 오래된 국내 · 일본 쇼핑몰(EUC-KR · Shift_JIS 등)은 글자가 깨져 들어와요 → 같은 페이지를 바이트로 다시 받아 그 문자셋으로 읽어요 */
-      if(cs){try{const r2=await Http.get({url:r.url||url,headers:{"User-Agent":ua||uaFor(url)},responseType:"blob",connectTimeout:15000,readTimeout:20000});const b64=typeof r2.data==="string"?r2.data.replace(/^data:[^,]+,/,""):"";if(b64){const bin=atob(b64);const a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return new TextDecoder(cs).decode(a)}}catch(e){}}
+      if(cs){try{await turn(host,gap);const r2=await Http.get({url:r.url||url,headers:{"User-Agent":ua||uaFor(url)},responseType:"blob",connectTimeout:15000,readTimeout:20000});const b64=typeof r2.data==="string"?r2.data.replace(/^data:[^,]+,/,""):"";if(b64){const bin=atob(b64);const a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return new TextDecoder(cs).decode(a)}}catch(e){}}
       return txt}}
   const r=await fetch(url);if(!r.ok)throw new Error("HTTP "+r.status);const buf=await r.arrayBuffer();const u8=new TextDecoder("utf-8").decode(buf);const cs=legacyCharset(r.headers.get("content-type"),u8);if(cs){try{return new TextDecoder(cs).decode(buf)}catch(e){}}return u8}
 /* 페이지 문자셋 알아내기: 헤더 · <meta charset> 에 EUC-KR · CP949 · Shift_JIS · EUC-JP 가 있으면 그 이름 (UTF-8이면 "") */
 function legacyCharset(ct,txt){const m=String(ct||"").match(/charset=["']?([\w-]+)/i)||String(txt||"").slice(0,6000).match(/<meta[^>]+charset\s*=\s*["']?([\w-]+)/i);if(!m)return "";const c=m[1].toLowerCase();
   if(/^(euc-kr|ks_c_5601-1987|cp949|x-windows-949|ksc5601|windows-949)$/.test(c))return "euc-kr";if(/^(shift_jis|shift-jis|sjis|x-sjis|ms_kanji|cp932|windows-31j)$/.test(c))return "shift_jis";if(/^euc-jp$/.test(c))return "euc-jp";if(/^(big5|gb2312|gbk|gb18030)$/.test(c))return c;return ""}
 window.archiveLegacyCharset=legacyCharset;
-async function getImageBlob(url){
+/* 사진도 같은 규칙으로 받아요: 큰 플랫폼 · 약관 금지 · robots.txt가 막은 곳의 사진은 안 받고, 같은 곳에는 0.3초에 한 장씩
+   '어느 화면에서 왔는지'(Referer)에는 그 사진이 있던 상품 페이지 주소를 그대로 적고, 모르면 비워요 */
+const IMG_FROM=new Map();function imgFrom(list,page){if(IMG_FROM.size>3000)IMG_FROM.clear();for(const u of list||[])if(typeof u==="string")IMG_FROM.set(toHttps(u),page)}
+async function getImageBlob(url,page){
   url=toHttps(url);
-  if(Http){let r;try{r=await Http.get({url,headers:{"User-Agent":UA,"Referer":url},responseType:"blob",connectTimeout:15000,readTimeout:25000})}catch(e){const to=certFallback(url,e);if(to)return await getImageBlob(to);throw e}
-    if(r.status>=400)throw new Error("HTTP "+r.status);{const to=httpBounce(url,r);if(to)return await getImageBlob(to)}const b64=typeof r.data==="string"?r.data:"";const bin=atob(b64.replace(/^data:[^,]+,/,""));const a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);
+  if(Http){let u0=null;try{u0=new URL(url)}catch(e){}if(!u0||!/^https?:$/.test(u0.protocol))throw new Error("사진 주소가 아니에요");
+    await askRules(u0,"img");await turn("img "+u0.hostname,300);pausedCheck(u0.hostname);
+    page=page||IMG_FROM.get(url)||"";const headers={"User-Agent":UA};if(page)headers.Referer=page;
+    let r;try{r=await Http.get({url,headers,responseType:"blob",connectTimeout:15000,readTimeout:25000})}catch(e){const to=certFallback(url,e);if(to)return await getImageBlob(to,page);throw e}
+    tooBusy(r,u0.hostname);if(r.status>=400)throw new Error("HTTP "+r.status);{const to=httpBounce(url,r);if(to)return await getImageBlob(to,page)}
+    if(r.url&&r.url!==url){let f=null;try{f=new URL(r.url)}catch(e){}if(f&&/^https?:$/.test(f.protocol))await askRules(f,"img")}
+    const b64=typeof r.data==="string"?r.data:"";const bin=atob(b64.replace(/^data:[^,]+,/,""));const a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);
     return new Blob([a],{type:(r.headers&&(r.headers["Content-Type"]||r.headers["content-type"]))||"image/jpeg"})}
   const r=await fetch(url);return await r.blob()}
 const blobToDataURL=b=>new Promise(ok=>{const fr=new FileReader();fr.onload=()=>ok(fr.result);fr.readAsDataURL(b)});
@@ -284,13 +319,19 @@ function docText(doc){const b=doc.body;if(!b)return "";const c=b.cloneNode(true)
 
 /* 상품 페이지에 보이는 사이즈 옵션의 '(품절)' 표시로 재고 읽기 (식스샵 등 · 누구나 보는 페이지 글자만 사용) */
 const OPT_RE=/^(XX?S|XX?L|XXXL|[SML]|FREE|F|ONE ?SIZE|\d{2,3}(?:\.5)?|\d{1,2}(?:\s*1\/2|\.5)?|US ?\d{1,2}(?:\s*1\/2|\.5)?)\s*(?:[\[(]\s*(품절|일시 ?품절|sold ?out|out of stock)\s*[\])]|[-·:]\s*(품절|sold ?out))?$/i;
-function optionStock(doc){const groups=new Map();
+/* '관련 상품 · 추천 상품' 칸인지 보기 — 페이지 전체를 감싼 칸 이름에 related 같은 말이 섞인 곳도 있어서, 이 상품 이름이 그 안에 있으면 관련 상품이 아니에요 */
+function relatedBox(doc){const REL='[class*=related],[class*=relation],[id*=related],[class*=together],[class*=recommend],[class*=add_goods]';
+  const T=clean(meta(doc,"og:title")+" "+(doc.title||"")).toLowerCase(),first=doc.querySelector('h1,[itemprop="name"]'),memo=new Map();
+  return el=>{const b=el.closest(REL);if(!b)return false;
+    if(!memo.has(b))memo.set(b,!((first&&b.contains(first))||[...b.querySelectorAll('h1,h2,h3,[itemprop="name"]')].some(x=>{const t=clean(x.textContent).toLowerCase();return t.length>3&&T.includes(t)})));return memo.get(b)}}
+const soldAttr=el=>/^(true|1|y|yes|t)$/i.test((el&&(el.getAttribute("data-soldout")||el.getAttribute("data-sold-out")))||"");
+function optionStock(doc){const groups=new Map(),related=relatedBox(doc);
   doc.querySelectorAll("option, li, button, label, span, a, div, p").forEach(el=>{if(el.closest("table"))return;if(el.children.length&&el.tagName!=="OPTION")return;
     /* 함께 사면 좋은 상품 · 관련 상품의 옵션 칸은 빼요 (메이크샵 optionlist0[] 같은 칸) */
-    if(el.closest('[class*=related],[class*=relation],[id*=related],[class*=together],[class*=recommend],[class*=add_goods]'))return;if(el.tagName==="OPTION"&&/^optionlist\d+/i.test((el.parentElement&&el.parentElement.name)||""))return;
+    if(related(el))return;if(el.tagName==="OPTION"&&/^optionlist\d+/i.test((el.parentElement&&el.parentElement.name)||""))return;
     const t=clean(el.textContent);if(!t||t.length>24)return;const m=t.match(OPT_RE);if(!m)return;
     const par=el.tagName==="OPTION"?el.parentElement:(el.parentElement&&el.parentElement.parentElement)||el.parentElement;if(!par)return;
-    if(!groups.has(par))groups.set(par,[]);groups.get(par).push({k:sizeKey(m[1]),out:!!(m[2]||m[3])||/disabled|soldout|sold-out|품절/i.test((el.className||"")+" "+(el.getAttribute("disabled")!=null?"disabled":""))})});
+    if(!groups.has(par))groups.set(par,[]);groups.get(par).push({k:sizeKey(m[1]),out:!!(m[2]||m[3])||soldAttr(el)||soldAttr(el.parentElement)||/disabled|soldout|sold-out|품절/i.test((el.className||"")+" "+(el.getAttribute("disabled")!=null?"disabled":""))})});
   let best=null;for(const [par,list] of groups){const ks=new Set(list.map(x=>x.k));if(ks.size<2)continue;
     const anyOut=list.some(x=>x.out);const isSel=par.tagName==="SELECT";if(!anyOut&&!isSel)continue;
     if(!best||ks.size>best.size||(anyOut&&!best.anyOut))best={list,size:ks.size,anyOut}}
@@ -338,7 +379,7 @@ function isOfficialSeller(it,s){if(!it||!s||!s.url)return false;if(s.official)re
   try{const o=officialFromBR({ko:it.brand,en:it.brand},true);if(o&&base(new URL(o).hostname)===base(host))return true}catch(e){}
   const rec=typeof BR!=="undefined"?brFind(BR.brands,it.brand||""):null;const names=[it.brand,...((rec&&[rec.name,...(rec.aka||[])])||[])].filter(Boolean).map(brKey);
   if(names.includes(brKey(s.shop||"")))return true;const hb=host.split(".")[0].replace(/[^a-z0-9]/g,"");return b.length>=3&&/^[a-z0-9]+$/.test(b)&&(hb===b||hb===b+"official"||hb==="the"+b)}
-window.archiveIsOfficial=isOfficialSeller;window.archiveRefresh=(it,q)=>refreshItem(it,q);window.__robotsOk=(t,p)=>{const r={dis:[],allow:[]};let on=false;for(const raw of t.split(/\n/)){const m=raw.replace(/#.*/,"").trim().match(/^([A-Za-z-]+)\s*:\s*(.*)$/);if(!m)continue;const k=m[1].toLowerCase(),v=m[2].trim();if(k==="user-agent"){on=v==="*"||/^archiveapp/i.test(v);continue}if(!on)continue;if(k==="disallow"&&v)r.dis.push(v);if(k==="allow"&&v)r.allow.push(v)}return robotsOk(r,p)};
+window.archiveIsOfficial=isOfficialSeller;window.archiveRefresh=(it,q)=>refreshItem(it,q);window.__robotsOk=(t,p)=>robotsOk(parseRobots(t),p);
 function cafe24Stock(html){const m=html.match(/option_stock_data\s*=\s*'((?:[^'\\]|\\.)*)'/);if(!m)return null;
   try{const lit=jsStrLit(m[1]);const j=JSON.parse(lit);const st={};Object.values(j).forEach(o=>{const sp=splitOpt(o.option_value_orginal||o.option_value||o.option_name||"");if(!sp)return;const k=sp.size;
       const selling=(o.is_selling||"T")==="T"&&(o.is_display||"T")!=="F";const useSt=o.use_stock===true||o.use_stock==="T";const n=+o.stock_number;
@@ -497,8 +538,8 @@ async function realFetch(){
     {let hv="";try{hv=new URL(v).hostname}catch(e){}if(SHORT.test(hv)&&/share\.google|goo\.gl|g\.co|search\.app/.test(hv)){addSeller(v);$("fLink").value="";
       $("fetchStatus").innerHTML=`구글 공유 링크라 앱이 읽지 못해요 · <button type="button" class="altshop" data-sfopen2="${escH(v)}">🌐 브라우저로 열기</button> → 열린 쇼핑몰 주소를 복사해서 링크 칸에 다시 붙여넣어 주세요`;return}}
     let termsNote="";
-    if(!noFetch(v)&&NATIVE){const o=originOf(v),st0=shopStore();let t=st0.terms[o];
-      if(!t){$("fetchStatus").innerHTML='<span class="spin"></span>처음 보는 쇼핑몰이에요 · 약관 확인 중…';try{t=await checkTerms(o)}catch(e){}}
+    if(!noFetch(v)&&NATIVE){const o=originOf(v);let t=termsNow(o);
+      if(!termsFresh(t)){$("fetchStatus").innerHTML='<span class="spin"></span>처음 보는 쇼핑몰이에요 · 약관 확인 중…';t=await termsOf(o);$("fetchStatus").innerHTML='<span class="spin"></span>상품 페이지 읽는 중…'}
       if(t&&t.result==="ban"){addSeller(v);const nm=nameFromShare(raw);if(nm&&nameBlank()){$("fName").value=nm;$("fName").classList.add("flash")}
         $("fetchStatus").innerHTML=`이 쇼핑몰은 약관에서 자동 수집을 금지해서 링크${nm?"와 이름":""}만 넣었어요 · ${nm?"공식몰에서 사진 · 재고 · 사이즈표 찾는 중…":"이름을 넣으면 공식몰을 찾아요"} <button type="button" class="altshop" data-why="${escH(o)}">이유 보기</button>`;$("fLink").value="";
         if(nm){setTimeout(()=>toOfficial(raw,nm),0)}return}
@@ -516,21 +557,21 @@ async function realFetch(){
     const P=await readProduct(v);
     /* 사이즈표: 상세의 '다시 가져오기'와 같은 함수 (chartForItem) — 이미 읽은 페이지를 넘겨서 다시 안 읽어요 */
     if(!P.chart||P.chartGen){try{const tmp={c:recCat,name:P.name||$("fName").value,brand:P.brand||$("fBrand").value,size:$("fSize").value,sellers:[{url:v,shop:P.shop||""}],chartImg:typeof recChartImg!=="undefined"?recChartImg:""};
-      const r=await chartForItem(tmp,m=>{$("fetchStatus").innerHTML='<span class="spin"></span>'+m},[],{[v]:P});if(tmp.__readOk||!tmp.__readFail)window.__chartTried=true;if(r){P.chart=r.chart;if(r.img)P.chartImg=r.img;P.chartGen=!!r.gen}}catch(e){}}
+      const r=await chartForItem(tmp,m=>{$("fetchStatus").innerHTML='<span class="spin"></span>'+m},[],{[v]:P});if(tmp.__readOk||!tmp.__readFail)window.__chartTried=true;window.__chartFail=!!tmp.__chartMiss;if(r){P.chart=r.chart;if(r.img)P.chartImg=r.img;P.chartGen=!!r.gen}}catch(e){}}
     addSeller(v);const s=recSellers.find(x=>x.url===v);
     if(s){s.shop=P.shop&&P.shop.length<20?P.shop:s.shop;s.price=fmtPrice(P.price,P.currency);if(P.stockBy)s.stockBy=P.stockBy;if(P.colors)setRecColors(P.colors);if(P.mto){s.mto=true;s.closed=!!P.closed}if(P.stock||P.stockBy){s.stock=stockFor(P,recOptColor)||P.stock;s.checked=stamp();s.ckAt=Date.now()}if(P.whole)s.warn=P.whole==="out"?"품절로 표시돼요":"";renderSellers()}
     const fill=[];
     if(P.name&&nameBlank()){$("fName").value=P.name;$("fName").classList.add("flash");fill.push("이름")}
     if(P.brand&&!$("fBrand").value){$("fBrand").value=P.brand;fill.push("브랜드")}
-    if(P.price!=null&&!$("fPrice").value){const sym=CUR[P.currency]||"₩";$("fPrice").value=Math.round(P.price).toLocaleString("ko-KR");document.querySelectorAll("#cur button").forEach(b=>b.setAttribute("aria-pressed",b.textContent===sym));fill.push("가격")}
+    if(P.price!=null&&!$("fPrice").value){const code=String(P.currency||"").toUpperCase(),sym=CUR[code]||(/^[A-Z]{3}$/.test(code)?code:"₩");setCur(sym);$("fPrice").value=numText(P.price,sym);fill.push("가격")}
     if(P.chart&&(!recChart||!recChart.rows.some(r=>r.slice(1).some(Boolean)))){recChart=P.chart;if(P.chartImg)recChartImg=P.chartImg;renderChart();const ex=$("sztEx");if(ex)ex.hidden=true;fill.push(P.chartGen?"사이즈(나라별 환산)":P.chartImg?"사이즈표(상세 이미지)":"사이즈표")}
     $("fetchStatus").innerHTML='<span class="spin"></span>사진 가져오는 중…';
-    const urls=P.images.slice(0,9);const got=[];
-    await Promise.all(urls.map(async(u,i)=>{try{got[i]=await imageAsDataURL(u,1600)}catch(e){}}));
+    const urls=P.images.slice(0,9);const got=[];let shut=0;
+    await Promise.all(urls.map(async(u,i)=>{try{got[i]=await imageAsDataURL(u,1600)}catch(e){if(e&&e.noFetch)shut++}}));
     recCands=got.filter(Boolean);
     if(recCands.length){const _shotPh=window.__shotPhoto&&recPhotoUrl===window.__shotPhoto;if(_shotPh||(!recPhotoUrl&&!$("photo").classList.contains("has"))){recSel=[0];applyPick();window.__shotPhoto=null}else recSel=[];renderPicker();fill.push("사진 "+recCands.length+"장")}
     if(P.stock)fill.push("재고");
-    $("fetchStatus").textContent=(fill.length?"✓ "+termsNote+fill.join(" · ")+" 가져왔어요":"페이지에서 읽을 수 있는 정보가 없었어요 · 직접 적어주세요");
+    $("fetchStatus").textContent=(fill.length?"✓ "+termsNote+fill.join(" · ")+" 가져왔어요":"페이지에서 읽을 수 있는 정보가 없었어요 · 직접 적어주세요")+(shut&&!recCands.length?" · 사진은 쇼핑몰이 앱에 막아 둬서 못 받았어요(캡처로 넣어 주세요)":"");
     $("fLink").value="";
   }catch(e){console.warn(e);addSeller(v);$("fetchStatus").textContent="이 쇼핑몰은 페이지를 읽지 못했어요 · 판매처만 추가했어요"+(e&&e.message?" ("+String(e.message).slice(0,40)+")":"");const nm=nameFromUrl(v);if(nm&&nameBlank())$("fName").value=nm}
   finally{$("fetchBtn").disabled=false}
@@ -603,8 +644,8 @@ async function refreshItem(it,quiet){
       const wasClosed=s.closed;if(P.mto){s.mto=true;s.closed=!!P.closed}
       /* 예전에 자동으로 붙은 '주문 제작' 표시: 재고를 제대로 읽었고 페이지에 주문 제작 표시가 없으면 떼요 (직접 바꾼 건 그대로) */
       else if(s.mto&&!s.mtoManual&&(P.stock||P.stockBy||P.whole)){s.mto=false;delete s.closed;it.upd=Date.now()}if(s.mto&&!quiet&&wasClosed!==undefined&&wasClosed!==s.closed)toast(`${s.shop}: ${s.closed?"주문이 마감됐어요":"주문이 다시 열렸어요"}`);s.price=fmtPrice(P.price,P.currency)||s.price;if(P.stockBy){s.stockBy=P.stockBy;if(P.colors&&!it.optColors)it.optColors=P.colors}if(P.stock||P.stockBy){s.stock=stockFor(P,it.optColor)||P.stock;const d=dropNameKeys(s.stock);if(d)s.stock=d}else if(P.whole){delete s.stock;delete s.stockBy}if(P.whole)s.whole=P.whole;s.checked=stamp();s.ckAt=Date.now();s.warn=P.whole==="out"?"품절로 표시돼요":"";res.push({s,before,bp,ok:true})}
-    catch(e){res.push({s,ok:false})}}
-  if(!quiet){const ok=res.filter(r=>r.ok).length;toast(ok?`${ok}곳 확인했어요 · ${stamp()}`:"판매처 페이지를 읽지 못했어요")}
+    catch(e){res.push({s,ok:false,why:e&&(e.noFetch||e.paused)?e.message:""})}}
+  if(!quiet){const ok=res.filter(r=>r.ok).length;toast(ok?`${ok}곳 확인했어요 · ${stamp()}`:(res.find(r=>r.why)||{}).why||"판매처 페이지를 읽지 못했어요")}
   return res}
 document.addEventListener("click",async e=>{
   /* PC 홈페이지: 쇼핑몰을 못 읽으니 '폰이 다시 확인할 것'으로 표시만 → 폰 앱이 열리면 채워요 */
@@ -620,11 +661,11 @@ async function checkAlerts(force){
   if(!force){let ev="open";try{ev=localStorage.getItem("archive-check")||"open"}catch(e){}const last=+(localStorage.getItem("archive-lastcheck")||0),gap={open:0,"1h":36e5,"1d":864e5}[ev]||0;if(Date.now()-last<gap)return}
   try{localStorage.setItem("archive-lastcheck",String(Date.now()))}catch(e){}
   const L=ITEMS.filter(x=>x.kind==="wish"&&x.alert&&(x.alert.restock||x.alert.price));const news=[];
-  for(const it of L){const my=(typeof myCols==="function"?myCols(it).names[0]:"")||"";const oldP=priceNum(it.price);
+  for(const it of L){const my=(typeof myCols==="function"?myCols(it).names[0]:"")||"";
     const res=await refreshItem(it,true);
     for(const r of res){if(!r.ok)continue;
       if(it.alert.restock&&my&&r.s.stock&&r.s.stock[my]==="in"&&r.before[my]&&r.before[my]!=="in")news.push([`${my} 재입고`,`${(it.brand?it.brand+" ":"")+it.name} · ${r.s.shop} ${r.s.price||""}`,it.id]);
-      const np=priceNum(r.s.price);if(it.alert.price&&np&&r.bp&&np<priceNum(r.bp)&&(!it.alert.target||np<=+it.alert.target))news.push(["가격 내려감",`${(it.brand?it.brand+" ":"")+it.name} · ${r.bp} → ${r.s.price}`,it.id])}}
+      if(it.alert.price&&priceDrop(r.bp,r.s.price,it.alert.target))news.push(["가격 내려감",`${(it.brand?it.brand+" ":"")+it.name} · ${r.bp} → ${r.s.price}`,it.id])}}
   if(L.length){persistAll();if(typeof renderPins==="function")renderPins()}
   news.forEach((n,i)=>setTimeout(()=>showNotif(n[0],n[1],n[2]),1500+i*5500));
 }
@@ -645,8 +686,11 @@ async function exportBackup(){
   }catch(e){console.warn(e);toast("백업을 만들지 못했어요")}}
 function importBackup(){const inp=document.createElement("input");inp.type="file";inp.accept="*/*";
   inp.onchange=async()=>{const f=inp.files&&inp.files[0];if(!f)return;toast("불러오는 중…");try{const txt=await f.text();let j;try{j=JSON.parse(txt.replace(/^\uFEFF/,""))}catch(e){devLog({k:"err",msg:"백업 파일 읽기: "+f.name+" "+f.size+"B"});throw e}if(j.app!=="archive"||!Array.isArray(j.items))throw 0;
-      const cur=new Map(ITEMS.map(x=>[x.id,x]));let add=0,upd=0;j.items.forEach(x=>{if(cur.has(x.id)){Object.assign(cur.get(x.id),x);upd++}else{ITEMS.push(x);add++}});
+      const cur=new Map(ITEMS.map(x=>[x.id,x]));let add=0,upd=0;j.items.forEach(x=>{if(cur.has(x.id)){const {upd:_u,fu:_f,...rest}=x;Object.assign(cur.get(x.id),rest);upd++}
+        /* 지웠던 옷을 되살릴 때는 '지금 고친 것'으로 (안 그러면 다음 동기화가 다시 지워요) */
+        else{if(DELS[x.id]&&DELS[x.id]>=(+x.upd||0))x.upd=Date.now();ITEMS.push(x);add++}});
       if(j.prefs&&confirm("설정(내 사이즈 · 테마 등)도 백업 때 것으로 바꿀까요?")){localStorage.setItem("archive-prefs",JSON.stringify(j.prefs))}
+      try{restoreBR(j.brands)}catch(e){}
       await persistAll();renderPins();updateCounts();toast(`불러왔어요 · 새 기록 ${add}개, 겹친 기록 ${upd}개 갱신`);if(typeof G!=="undefined"&&G.on)setTimeout(()=>uploadBackup(true).then(()=>{toast("드라이브에도 백업했어요");if($("acctCard"))renderAcct()}).catch(()=>{}),1500);if(j.prefs)setTimeout(()=>location.reload(),1200)}
     catch(e){toast("아카이브 백업 파일이 아니에요")}};inp.click()}
 window.archiveExport=exportBackup;window.archiveImport=importBackup;
@@ -879,8 +923,8 @@ if(NATIVE&&G.on)setTimeout(()=>{uploadBackup(false).then(()=>{G.err="";saveG();i
 
 /* ---------- 10) 다른 판매처 찾기 (내가 쓰는 몰 안에서 검색) ---------- */
 const SHOPK="archive-shops";
-/* robots 규칙을 새 기준(ArchiveApp 규칙 포함)으로 다시 읽게 · 한 번만 */
-try{if(!localStorage.getItem("archive-robots2")){const v=JSON.parse(localStorage.getItem("archive-shops")||"null");if(v&&v.robots){v.robots={};localStorage.setItem("archive-shops",JSON.stringify(v))}localStorage.setItem("archive-robots2","1")}}catch(e){}
+/* 규칙(robots.txt · 약관)을 더 정확히 읽게 바뀌어서 예전 결과를 한 번만 비우고 다시 확인해요 · 금지로 알던 곳은 새로 확인될 때까지 금지 그대로 */
+try{if(!localStorage.getItem("archive-rules3")){const v=JSON.parse(localStorage.getItem("archive-shops")||"null");if(v){v.robots={};for(const k of Object.keys(v.terms||{})){if((v.terms[k]||{}).result==="ban")v.terms[k].old=true;else delete v.terms[k]}localStorage.setItem("archive-shops",JSON.stringify(v))}localStorage.setItem("archive-rules3","1")}}catch(e){}
 const BIG=/(^|\.)(naver\.com|coupang\.com|musinsa\.com|29cm\.co\.kr|wconcept\.co\.kr|kream\.co\.kr|ssfshop\.com|zozo\.jp|amazon\.|rakuten\.co\.jp|google\.)/;
 function shopStore(){let v;try{v=JSON.parse(localStorage.getItem(SHOPK)||"null")}catch(e){}v=v||{};v.add=v.add||[];v.off=v.off||[];v.ok=v.ok||[];v.terms=v.terms||{};return v}
 function shopSave(v){try{localStorage.setItem(SHOPK,JSON.stringify(v))}catch(e){}}
@@ -892,37 +936,90 @@ function shopCands(excl){const st=shopStore(),set=new Set();
   const ex=new Set((excl||[]).map(originOf));
   return [...set].filter(o=>{if(ex.has(o))return false;let h="";try{h=new URL(o).hostname}catch(e){return false}return !BIG.test(h)&&!(typeof NOFETCH!=="undefined"&&NOFETCH.test(h))})}
 /* 실제로 검색하는 곳: 약관 확인 후 허용된 쇼핑몰만 */
-function shopOrigins(excl){const st=shopStore();return shopCands(excl).filter(o=>st.ok.includes(o)&&!st.off.includes(o))}
-/* 약관 확인: 쇼핑몰 약관 페이지를 한 번 읽고 자동 수집 금지 문구가 있는지 찾아요 */
-const BAN_RE=/(크롤러|크롤링|스크래핑|스파이더|로봇\s*\(|로봇|매크로|자동화된\s*(수단|프로그램|방법|도구)|자동화\s*프로그램|데이터\s*마이닝|무단\s*수집|crawl|scrap|spider|robot|data\s*mining|automated\s*(means|access|tool|system))/i;
-function termsCands(o){return [o+"/member/agreement.html",o+"/policies/terms-of-service",o+"/pages/terms-of-service",o+"/terms",o+"/agreement",o+"/policy/terms",o+"/service/agreement.php",o+"/shop/agreement.html",o+"/html/info.html?type=agreement",o+"/?mode=policy",o+"/policy",o+"/terms-of-service"]}
-/* 첫 화면에서 '이용약관' 링크를 찾아 후보에 더해요 (쇼핑몰마다 주소가 달라서) */
-async function termsLinks(o){try{const html=await getText(o+"/");const doc=new DOMParser().parseFromString(html,"text/html");
-  return [...doc.querySelectorAll("a[href]")].filter(a=>/이용\s*약관|^약관$|terms|agreement|policy/i.test(clean(a.textContent)+" "+a.getAttribute("href"))&&!/개인정보|privacy/i.test(clean(a.textContent))).map(a=>absUrl(a.getAttribute("href"),o)).filter(u=>/^https?:/.test(u)).slice(0,6)}catch(e){return []}}
-/* robots.txt: 쇼핑몰이 프로그램 접근을 막아 둔 주소면 읽지 않아요 */
-async function robotsRules(o){const st=shopStore();st.robots=st.robots||{};const c=st.robots[o];if(c&&Date.now()-c.at<7*864e5)return c;
-  let r={dis:[],allow:[],at:Date.now()};try{const t=await getText(o+"/robots.txt");let on=false,seen=false;
-    for(const raw of t.split(/\r?\n/)){const line=raw.replace(/#.*/,"").trim();if(!line)continue;const m=line.match(/^([A-Za-z-]+)\s*:\s*(.*)$/);if(!m)continue;const k=m[1].toLowerCase(),v=m[2].trim();
-      if(k==="sitemap"&&/^https?:/.test(v)){(r.maps=r.maps||[]).push(v);continue}
-      if(k==="user-agent"){if(seen&&!on){}on=v==="*"||/^archiveapp/i.test(v);seen=true;continue} /* 모두(*) 규칙 + 이 앱(ArchiveApp)만 막은 규칙 둘 다 지켜요 */
-      if(!on)continue;if(k==="disallow"&&v)r.dis.push(v);if(k==="allow"&&v)r.allow.push(v)}}catch(e){}
-  st.robots[o]=r;shopSave(st);return r}
-function robotsOk(r,path){const hit=(rules)=>rules.filter(p=>{const re=new RegExp("^"+p.replace(/[.+?^${}()|[\]\\]/g,"\\$&").replace(/\*/g,".*").replace(/\\\$$/,"$"));return re.test(path)}).reduce((a,p)=>Math.max(a,p.length),-1);
+function shopOrigins(excl){const st=shopStore();return shopCands(excl).filter(o=>shopAllowed(o,st))}
+/* 저장 직전에 다시 읽어서 고쳐요: 여러 쇼핑몰을 동시에 확인해도 서로의 결과를 덮어쓰지 않게 */
+function shopUpdate(fn){const st=shopStore();fn(st);shopSave(st);return st}
+/* ---- robots.txt: 쇼핑몰이 프로그램 접근을 막아 둔 주소면 읽지 않아요 ----
+   이어진 User-agent 줄은 한 묶음 · 모두(*) 규칙과 이 앱(ArchiveApp) 규칙을 둘 다 지켜요 · Crawl-delay(천천히 오라는 시간)는 최대 10초까지 */
+function parseRobots(t){const r={dis:[],allow:[]};let on=false,names=false;
+  for(const raw of String(t||"").replace(/^\uFEFF/,"").split(/\r\n|\r|\n/)){const m=raw.replace(/#.*/,"").trim().match(/^([A-Za-z-]+)\s*:\s*(.*)$/);if(!m)continue;const k=m[1].toLowerCase(),v=m[2].trim();
+    if(k==="sitemap"){if(/^https?:/.test(v))(r.maps=r.maps||[]).push(v);continue}
+    if(k==="user-agent"){const me=v==="*"||/^archiveapp/i.test(v);on=names?on||me:me;names=true;continue}
+    if(!/^(allow|disallow|crawl-delay)$/.test(k))continue;names=false;if(!on)continue;
+    if(k==="crawl-delay"){if(+v>0)r.delay=Math.max(r.delay||0,Math.min(+v,10))}else if(v)(k==="allow"?r.allow:r.dis).push(v)}
+  return r}
+/* 한글 주소는 풀어서 비교해요 (%EC%83%81 = 상) */
+const plainPath=s=>{try{s=decodeURI(s)}catch(e){}return s.replace(/%[0-9a-f]{2}/gi,x=>x.toUpperCase())};
+function robotsOk(r,path){const P=plainPath(path);const hit=L=>(L||[]).reduce((a,p0)=>{let p=plainPath(p0);if(!/^[\/*]/.test(p))p="/"+p;
+    return new RegExp("^"+p.replace(/[.+?^${}()|[\]\\]/g,"\\$&").replace(/\*+/g,".*").replace(/\\\$$/,"$")).test(P)?Math.max(a,p.length):a},-1);
   const d=hit(r.dis),a=hit(r.allow);return d<0||a>=d}
-async function checkTerms(o){const st=shopStore();let res={result:"unknown",url:"",snip:"",at:Date.now()};
-  const one=async u=>{const html=await getText(u);const doc=new DOMParser().parseFromString(html,"text/html");doc.querySelectorAll("script,style,noscript").forEach(n=>n.remove());
-    const txt=clean(doc.body?doc.body.textContent:"");if(txt.length<400||!/(약관|이용|terms|conditions)/i.test(txt))throw new Error("약관 아님");return {u,txt}};
-  /* 약관이 있을 만한 주소를 동시에 열어 보고, 먼저 찾은 것을 써요 (최대 5초) */
-  const cands=[...termsCands(o),...(await termsLinks(o))];
-  const hit=await Promise.race([
-    Promise.any(cands.map(one)).catch(()=>null),
-    new Promise(r=>setTimeout(()=>r(null),5000))]);
-  if(hit){const m=hit.txt.match(BAN_RE);if(m){const i=Math.max(0,m.index-40);res={result:"ban",url:hit.u,snip:hit.txt.slice(i,i+120),at:Date.now()}}else res={result:"clear",url:hit.u,snip:"",at:Date.now()}}
-  st.terms[o]=res;if(res.result==="ban"){st.ok=st.ok.filter(x=>x!==o)}else if(res.result==="clear"&&!st.off.includes(o)&&!st.ok.includes(o))st.ok.push(o);shopSave(st);
+/* 7일 동안 기억 · robots.txt가 없는 곳(404 등)은 모두 허용
+   못 읽었으면(인터넷 · 서버 오류) '모름'이에요: 예전에 읽어 둔 규칙이 있으면 그걸 쓰고, 없으면 이번에는 그 쇼핑몰을 읽지 않아요 */
+const robMem=new Map(),robBusy=new Map(),robFail=new Map();
+async function robotsRules(o){const c=robMem.get(o)||(shopStore().robots||{})[o];if(c&&Date.now()-c.at<7*864e5)return c;
+  if(robBusy.has(o))return await robBusy.get(o);
+  const p=(async()=>{let r;const dunno=()=>new Error("쇼핑몰 규칙(robots.txt)을 지금 확인하지 못했어요 · 나중에 다시");
+    if(Date.now()-(robFail.get(o)||0)<30e3){if(c)return c;throw dunno()}
+    try{r=parseRobots(await getText(o+"/robots.txt"))}
+    catch(e){if(e&&e.status>=400&&e.status<500)r={dis:[],allow:[]};else{if(!(e&&(e.noFetch||e.paused)))robFail.set(o,Date.now());if(c)return c;throw e&&(e.noFetch||e.paused)?e:dunno()}}
+    r.at=Date.now();robMem.set(o,r);shopUpdate(st=>{(st.robots=st.robots||{})[o]=r});return r})();
+  robBusy.set(o,p);try{return await p}finally{robBusy.delete(o)}}
+/* ---- 이용약관: 자동 수집 금지 문구가 있는 쇼핑몰은 읽지 않아요 ----
+   첫 화면의 '이용약관' 링크부터 열어 보고, 없으면 쇼핑몰 프로그램마다 정해진 약관 주소를 차례로 열어 봐요 (첫 화면까지 최대 8번 · 찾으면 바로 멈춤) */
+const BAN_RE=/(크롤러|크롤링|스크래핑|스파이더|로봇|매크로|자동화된\s*(수단|프로그램|방법|도구|시스템)|자동화\s*프로그램|데이터\s*마이닝|무단\s*(으로\s*)?수집|\bcrawl\w*|\bscrap(e|es|ed|er|ers|ing)\b|\bspiders?\b|\brobots?\b|\bbots?\b|data[\s-]*mining|automated\s*(means|access|tools?|systems?|scripts?)|クローラ|クローリング|スクレイピング|スパイダー|ロボット|自動化(された)?(手段|プログラム|ツール|方法))/i;
+/* 같은 말이 들어가지만 '앱으로 읽지 마세요'가 아닌 문장 (이메일 무단수집 거부 · 다른 회원의 개인정보 무단 수집 · 로봇이 아닙니다) */
+const NOT_BAN=/(이메일|e-?mail|메일|개인\s*정보|연락처)[^.。]{0,14}?무단\s*(으로\s*)?수집|로봇이\s*아닙니다|not a robot/gi;
+/* 진짜 약관 글인지: 조항(제1조 · 第1条)이나 영어 약관에 꼭 나오는 말이 있어야 해요 (메뉴에 '이용약관' 글자만 있는 '페이지 없음' 화면은 약관이 아니에요) */
+function isTermsText(t){const n=re=>new Set([...t.matchAll(re)].map(m=>m[0].replace(/\s/g,""))).size;
+  if(n(/제\s*\d{1,2}\s*조/g)>=2||n(/第\s*[0-9０-９一二三四五六七八九十]{1,3}\s*条/g)>=2)return true;
+  return [/terms (of|and|&) (service|use|sale|conditions?)/i,/governing law|jurisdiction/i,/limitation of liability|not (be )?liable/i,/by (accessing|using|visiting)/i,/intellectual property|copyright/i,/you agree/i,/warrant(y|ies)/i].filter(r=>r.test(t)).length>=3}
+/* 약관 글만 뽑기 (약관이 아니면 "") · 메뉴와 맨 아래 칸은 빼고 봐요 · linked: 첫 화면의 '이용약관' 링크로 연 페이지 */
+function termsText(html,linked){const doc=new DOMParser().parseFromString(html,"text/html");doc.querySelectorAll("script,style,noscript,template").forEach(n=>n.remove());
+  const words=()=>{const out=[];if(doc.body){const w=doc.createTreeWalker(doc.body,4);while(w.nextNode())out.push(w.currentNode.nodeValue)}return clean(out.join(" "))};
+  const full=words();doc.querySelectorAll('header,footer,nav,[id*="header" i],[id*="footer" i],[class*="footer" i],[id*="gnb" i],[class*="gnb" i]').forEach(n=>n.remove());const main=words();
+  if(main.length>=300&&(isTermsText(main)||linked&&(main.match(/약관|이용자|회원|서비스|구매|책임|規約|会員|terms|service|liab/gi)||[]).length>=8))return main;
+  return isTermsText(full)?full:""}
+/* 첫 화면에서 '이용약관' 링크 찾기 (가장 약관다운 이름부터) */
+function termsLinks(html,base){const doc=new DOMParser().parseFromString(html||"","text/html"),out=new Map();
+  doc.querySelectorAll("a[href]").forEach(a=>{const h=a.getAttribute("href")||"",t=clean(a.textContent+" "+(a.getAttribute("title")||"")+" "+((a.querySelector("img[alt]")||{}).alt||""));
+    if(/개인\s*정보|privacy|cookie|쿠키|배송|환불|교환|반품|shipping|refund|return|e-?mail|이메일|입점|채용/i.test(t))return;
+    const s=/이용\s*약관|利用規約|terms\s*(of|&|and)\s*(service|use|sale|conditions?)/i.test(t)?3:/약관|規約|^terms$|^t\s*&\s*c/i.test(t)?2:/agreement|terms|tos\b/i.test(h)?1:0;if(!s)return;
+    const u=absUrl(h,base).split("#")[0];if(!/^https?:/.test(u)||u===base||noFetch(u))return;out.set(u,Math.max(out.get(u)||0,s))});
+  return [...out].sort((a,b)=>b[1]-a[1]).slice(0,3).map(x=>x[0])}
+/* 링크가 없을 때 열어 볼 약관 주소: 쇼핑몰 프로그램을 알면 그 주소부터 */
+function termsCands(o,html){const known=[[/cafe24|ec-base|EC_ROOT/i,["/member/agreement.html"]],[/cdn\.shopify\.com|Shopify\./,["/policies/terms-of-service","/pages/terms-of-service"]],[/godomall|godo\.co\.kr|\/goods\/goods_view\.php/i,["/service/agreement.php"]],[/makeshop/i,["/html/info.html?type=agreement","/shop/agreement.html"]],[/imweb/i,["/?mode=policy"]]].filter(x=>x[0].test(html||"")).flatMap(x=>x[1]);
+  return [...new Set([...known,...(known.length?["/terms","/agreement"]:["/member/agreement.html","/service/agreement.php","/shop/agreement.html","/policies/terms-of-service","/pages/terms-of-service","/terms","/agreement","/?mode=policy"])])].map(x=>o+x)}
+/* 같은 쇼핑몰의 다른 주소(www · m · http)는 약관이 같아요 */
+const shopName=o=>{try{return new URL(o).hostname.replace(/^(www|m)\./,"")}catch(e){return String(o||"")}};
+function termsNow(o,st){st=st||shopStore();const nm=shopName(o);let best=null;for(const k in st.terms){if(k!==o&&shopName(k)!==nm)continue;const t=st.terms[k];if(!t)continue;if(t.result==="ban")return t;if(!best||(t.at||0)>(best.at||0))best=t}return best}
+/* 다시 확인하는 때: 못 찾음 7일 · 금지 문구 없음 90일 · 금지는 그대로 (쇼핑몰 관리의 '다시 확인'으로) */
+const termsFresh=t=>!!t&&(t.result==="ban"?!t.old:Date.now()-(t.at||0)<(t.result==="clear"?90:7)*864e5);
+const shopAllowed=(o,st)=>{const t=termsNow(o,st);return !st.off.includes(o)&&!(t&&t.result==="ban")&&(st.ok.includes(o)||!!t&&t.result==="clear")};
+const termsBusy=new Map(),termsSkip=new Map();
+async function termsOf(o){const t=termsNow(o);if(termsFresh(t))return t;const k=shopName(o),none=t||{result:"unknown",url:"",snip:"",at:0};
+  if(Date.now()-(termsSkip.get(k)||0)<60e3)return none;
+  if(!termsBusy.has(k))termsBusy.set(k,checkTerms(o).catch(()=>none).finally(()=>termsBusy.delete(k)));
+  return await termsBusy.get(k)}
+async function checkTerms(o){let res={result:"unknown",url:"",snip:"",at:Date.now()},down=0,hit=null;const t0=Date.now(),tried=new Set();
+  /* down: 인터넷 문제로 못 연 횟수 (없는 주소 · robots.txt로 막힌 주소는 문제가 아니에요) */
+  const read=async u=>{tried.add(u);try{const h=await getText(u,"",true);down=0;return h}catch(e){if(e&&e.paused)down=9;else if(!(e&&(e.status||e.noFetch)))down++;return ""}};
+  const home=await read(o+"/");const links=termsLinks(home,o+"/");
+  for(const [u,linked] of [...links.map(u=>[u,true]),...termsCands(o,home).map(u=>[u,false])]){if(tried.has(u))continue;if(tried.size>=8||down>=2||Date.now()-t0>25000)break;
+    const txt=termsText(await read(u),linked);if(txt){hit={u,txt};break}}
+  if(hit){const T=hit.txt.replace(NOT_BAN," "),m=T.match(BAN_RE);res=m?{result:"ban",url:hit.u,snip:T.slice(Math.max(0,m.index-40),Math.max(0,m.index-40)+120),at:Date.now()}:{result:"clear",url:hit.u,snip:"",at:Date.now()}}
+  else{if(links[0])res.url=links[0];
+    /* 인터넷 문제로 못 본 거면 '못 찾음'으로 남기지 않고 1분 뒤에 다시 */
+    if(down){termsSkip.set(shopName(o),Date.now());return termsNow(o)||res}}
+  shopUpdate(st=>{const old=termsNow(o,st),same=x=>shopName(x)===shopName(o);
+    /* 금지로 알던 곳은 이번에 약관을 못 찾았다고 풀어 주지 않아요 */
+    if(res.result==="unknown"&&old&&old.result==="ban"){res={...old,at:Date.now()};delete res.old}
+    for(const k of Object.keys(st.terms))if(same(k))delete st.terms[k];st.terms[o]=res;
+    if(res.result==="ban")st.ok=st.ok.filter(x=>!same(x));else if(res.result==="clear"&&!st.off.includes(o)&&!st.ok.includes(o))st.ok.push(o)});
   devLog({k:res.result==="ban"?"fail":"ok",host:new URL(o).hostname,msg:"약관 확인: "+({ban:"자동 수집 금지 문구 있음",clear:"금지 문구 없음",unknown:"약관을 못 찾음"})[res.result]});return res}
+window.archiveRules={parseRobots,robotsOk,robotsRules,isTermsText,termsText,termsLinks,termsNow,termsOf,getImageBlob};
 /* 약관 확인은 쇼핑몰마다 따로라 4곳씩 동시에 (예전엔 한 곳씩 차례로 → 오래 걸렸어요) */
-async function prepShops(excl,onProg){const st=shopStore();const todo=shopCands(excl).filter(o=>!st.terms[o]);let d=0;const q=[...todo];
-  await Promise.all([0,1,2,3].map(async()=>{while(q.length){const o=q.shift();try{await checkTerms(o)}catch(e){}onProg&&onProg(++d,todo.length)}}))}
+async function prepShops(excl,onProg){const st=shopStore();const todo=shopCands(excl).filter(o=>!termsFresh(termsNow(o,st)));let d=0;const q=[...todo];
+  await Promise.all([0,1,2,3].map(async()=>{while(q.length){const o=q.shift();try{await termsOf(o)}catch(e){}onProg&&onProg(++d,todo.length)}}))}
 const withTimeout=(p,ms)=>Promise.race([p,new Promise(r=>setTimeout(()=>r(null),ms))]);
 const normN=t=>String(t||"").toLowerCase().replace(/[^0-9a-z가-힣]+/g," ").trim();
 const toks=t=>normN(t).split(" ").filter(w=>w.length>=2);
@@ -977,7 +1074,7 @@ async function findOthers(name,brand,exclUrls,onProg){const origins=shopOrigins(
   const queue=[...origins];await Promise.all([0,1,2,3,4,5].map(async()=>{while(queue.length)await work(queue.shift())}));
   devLog({k:"ok",host:"다른 판매처 찾기",msg:`"${q}" · ${origins.length}곳 검색 · ${found.length}곳 찾음`});
   const st=shopStore(),cs=shopCands(exclUrls);
-  return {origins,found:found.sort((a,b)=>b.score-a.score),q,pending:cs.filter(o=>!st.ok.includes(o)&&!st.off.includes(o)&&(!st.terms[o]||st.terms[o].result==="unknown")).length,banned:cs.filter(o=>st.terms[o]&&st.terms[o].result==="ban").length}}
+  return {origins,found:found.sort((a,b)=>b.score-a.score),q,pending:cs.filter(o=>!st.off.includes(o)&&!shopAllowed(o,st)&&(termsNow(o,st)||{}).result!=="ban").length,banned:cs.filter(o=>(termsNow(o,st)||{}).result==="ban").length}}
 function stockLine(st){return st?Object.entries(st).map(([k,v])=>k+(v==="in"?"✓":v==="out"?"✕":"?")).join(" "):""}
 function altHTML(res,addedUrls){const names=res.origins.map(o=>new URL(o).hostname.replace(/^www\./,""));
   return `${res.found.length?res.found.map((f,i)=>`<div class="altr"><div class="altn"><b>${escH(f.shop)}</b><small>${escH(f.name)}</small>${f.stock?`<small class="alts">${escH(stockLine(f.stock))}</small>`:""}</div><span class="altp">${escH(f.price||"")}</span>${addedUrls.includes(f.url)?`<span class="altok">추가됨</span>`:`<button type="button" class="altadd" data-alt="${i}">＋ 추가</button>`}</div>`).join(""):`<p class="altnone">${res.origins.length?"내 몰들에서 같은 상품을 못 찾았어요":"아직 찾아볼 몰이 없어요"}</p>`}
@@ -988,16 +1085,16 @@ window.archiveFindOthers=findOthers;
 
 /* 다른 판매처 찾기: 버튼을 눌렀을 때만, 약관 확인된 내 쇼핑몰에서만 */
 function naverShopUrl(q){return "https://search.shopping.naver.com/search/all?query="+encodeURIComponent(q)}
-function termsBadge(o){const st=shopStore(),t=st.terms[o];if(t&&t.result==="ban")return '<span class="tb ban">약관상 금지</span>';if(st.off.includes(o))return '<span class="tb off">안 씀</span>';if(st.ok.includes(o))return '<span class="tb ok">검색에 씀</span>';return '<span class="tb q">확인 필요</span>'}
+function termsBadge(o){const st=shopStore(),t=termsNow(o,st);if(t&&t.result==="ban")return '<span class="tb ban">약관상 금지</span>';if(st.off.includes(o))return '<span class="tb off">안 씀</span>';if(shopAllowed(o,st))return '<span class="tb ok">검색에 씀</span>';return '<span class="tb q">확인 필요</span>'}
 function openShopMgr(after){openEd("쇼핑몰 관리",()=>{const paint=()=>{const st=shopStore(),cs=shopCands([]);
     $("edBody").innerHTML=`<p class="note">다른 판매처 찾기는 <b>약관에서 자동 수집을 금지하지 않은 쇼핑몰</b>에서만 해요. 약관을 읽어서 금지 문구(크롤링 · 로봇 · 매크로 · 자동화된 수단 등)가 있으면 빼요.</p>
-      ${cs.length?cs.map(o=>{const t=st.terms[o],h=new URL(o).hostname.replace(/^www\./,"");return `<div class="smr"><div class="smn"><b>${escH(h)}</b> ${termsBadge(o)}${t&&t.snip?`<small>"…${escH(t.snip)}…"</small>`:t&&t.result==="unknown"?`<small>약관 페이지를 찾지 못했어요 · 직접 확인한 뒤 허용해 주세요</small>`:""}</div>
-        <div class="smb"><button type="button" data-tv="${o}">약관 보기 ↗</button><button type="button" data-tc="${o}">다시 확인</button>${t&&t.result==="ban"?"":st.ok.includes(o)?`<button type="button" data-toff="${o}">빼기</button>`:`<button type="button" class="p" data-ton="${o}">허용</button>`}</div></div>`}).join(""):'<p class="note">아직 쇼핑몰이 없어요. 링크로 옷을 추가하면 그 쇼핑몰이 여기 생겨요.</p>'}
+      ${cs.length?cs.map(o=>{const t=termsNow(o,st),h=new URL(o).hostname.replace(/^www\./,"");return `<div class="smr"><div class="smn"><b>${escH(h)}</b> ${termsBadge(o)}${t&&t.snip?`<small>"…${escH(t.snip)}…"</small>`:t&&t.result==="unknown"?`<small>약관 페이지를 찾지 못했어요 · 직접 확인한 뒤 허용해 주세요</small>`:""}</div>
+        <div class="smb"><button type="button" data-tv="${o}">약관 보기 ↗</button><button type="button" data-tc="${o}">다시 확인</button>${t&&t.result==="ban"?"":shopAllowed(o,st)?`<button type="button" data-toff="${o}">빼기</button>`:`<button type="button" class="p" data-ton="${o}">허용</button>`}</div></div>`}).join(""):'<p class="note">아직 쇼핑몰이 없어요. 링크로 옷을 추가하면 그 쇼핑몰이 여기 생겨요.</p>'}
       <button type="button" class="altgo" data-altshop2>＋ 쇼핑몰 주소로 추가</button>
       <p class="note" style="margin-top:12px">무신사 · 29CM · 쿠팡 · 네이버 같은 큰 곳은 약관상 처음부터 빠져 있어요.</p>`};
     paint();
     $("edBody").onclick=async ev=>{const g=k=>{const b=ev.target.closest(`[${k}]`);return b?b.getAttribute(k):""};let o;
-      if((o=g("data-tv"))){const t=shopStore().terms[o];window.open((t&&t.url)||o,"_blank","noopener");return}
+      if((o=g("data-tv"))){const t=termsNow(o);window.open((t&&t.url)||o,"_blank","noopener");return}
       if((o=g("data-tc"))){ev.target.textContent="확인 중…";await checkTerms(o);paint();return}
       if((o=g("data-ton"))){const st=shopStore();st.off=st.off.filter(x=>x!==o);if(!st.ok.includes(o))st.ok.push(o);shopSave(st);paint();return}
       if((o=g("data-toff"))){const st=shopStore();st.ok=st.ok.filter(x=>x!==o);if(!st.off.includes(o))st.off.push(o);shopSave(st);paint();return}
@@ -1040,7 +1137,7 @@ new MutationObserver(paintSubAdd).observe($("subcats"),{childList:true,attribute
 $("subcats").addEventListener("click",e=>{const b=e.target.closest(".subadd");if(!b)return;e.stopImmediatePropagation();const c=CATS.find(x=>x.id===recCat);if(!c)return;
   const nm=(prompt(`${c.name}에 넣을 세부 카테고리 이름`)||"").trim();if(!nm)return;let sid=c.subs.find(([,n])=>n===nm);
   if(!sid){sid=["u"+Date.now().toString(36),nm];c.subs.push(sid);savePrefs();if(typeof buildTree==="function")buildTree()}
-  const sc=$("subcats");sc.innerHTML=c.subs.map(([id,n])=>`<button type="button" data-s="${id}" aria-pressed="false">${escH(n)}</button>`).join("");sc.hidden=false;
+  const sc=$("subcats");sc.innerHTML=c.subs.map(([id,n])=>`<button type="button" data-s="${escH(id)}" aria-pressed="false">${escH(n)}</button>`).join("");sc.hidden=false;
   const nb=sc.querySelector(`[data-s="${sid[0]}"]`);if(nb)nb.click();toast(`'${nm}' 추가했어요`)},true);
 function agoTxt(t){const m=Math.round((Date.now()-t)/60000);return m<60?(m<2?"방금 확인":m+"분 전 확인"):m<1440?Math.round(m/60)+"시간 전 확인":Math.round(m/1440)+"일 전 확인"}
 function rankMode(){const m=$("masonry");if(!m)return;m.classList.add("ranked");m.querySelectorAll(".prio-h").forEach(x=>x.remove());
@@ -1176,8 +1273,8 @@ if(onboarded&&!guideSeen())setTimeout(()=>{const ob=$("ob");if(!ob||ob.hidden)op
 function dtPickers(it){const body=$("dtBody");if(!body)return;const dl=body.querySelector(".dsec .dlist");if(!dl)return;
   const rowOf=name=>[...dl.children].find(d=>{const t=d.querySelector("dt");return t&&t.textContent===name});
   const big=CATS.find(x=>x.id===it.c);
-  const catHTML=`<dt>카테고리</dt><div class="pk big">${CATS.map(c=>`<button type="button" data-pc="${c.id}" aria-pressed="${c.id===it.c}">${escH(c.name)}</button>`).join("")}</div>
-    ${big?`<span class="lbl">세부</span><div class="pk sub">${big.subs.map(([id,n])=>`<button type="button" data-ps="${id}" aria-pressed="${id===it.s}">${escH(n)}</button>`).join("")}<button type="button" class="subadd2" data-ps-add="1">＋ 직접 추가</button></div>`:""}`;
+  const catHTML=`<dt>카테고리</dt><div class="pk big">${CATS.map(c=>`<button type="button" data-pc="${escH(c.id)}" aria-pressed="${c.id===it.c}">${escH(c.name)}</button>`).join("")}</div>
+    ${big?`<span class="lbl">세부</span><div class="pk sub">${big.subs.map(([id,n])=>`<button type="button" data-ps="${escH(id)}" aria-pressed="${id===it.s}">${escH(n)}</button>`).join("")}<button type="button" class="subadd2" data-ps-add="1">＋ 직접 추가</button></div>`:""}`;
   let cr=rowOf("카테고리");if(!cr){cr=document.createElement("div");dl.insertBefore(cr,dl.firstChild)}
   cr.className="dpick";cr.innerHTML=catHTML;
   let kr=dl.querySelector(".dpick.kind");if(!kr){kr=document.createElement("div");dl.insertBefore(kr,cr)}
@@ -1288,13 +1385,18 @@ if(NATIVE&&AppP){AppP.addListener("pause",()=>{_bgAt=Date.now()});
 /* ---------- 18) 여러 폰 동기화 (옷마다 고친 시간 비교해서 합치기) ---------- */
 const FP=new Map();let DELS={};try{DELS=JSON.parse(localStorage.getItem("archive-dels")||"{}")||{}}catch(e){}
 const saveDels=()=>{try{localStorage.setItem("archive-dels",JSON.stringify(DELS))}catch(e){}};
-function fpOf(it){const o=packItem(it);delete o.upd;delete o.brSeen;return JSON.stringify(o)}
+/* 칸별 시각(fu)은 빼고 비교해요: 넣으면 한 번 고칠 때마다 동기화가 한 번씩 더 올라가요 */
+function fpOf(it){const o=packItem(it);delete o.upd;delete o.fu;delete o.brSeen;return JSON.stringify(o)}
 function idTime(id){const m=/^i([0-9a-z]{6,})$/.exec(id||"");if(!m)return 1;const t=parseInt(m[1],36);return t>1e12&&t<=Date.now()+864e5?t:1}
 function prefsStr(){try{return localStorage.getItem("archive-prefs")||"{}"}catch(e){return "{}"}}
 function prefsUpd(){return +(localStorage.getItem("archive-prefs-upd")||0)}
 /* 칸별 고친 시각(it.fu): 폰과 PC가 같은 옷의 다른 칸을 고쳐도 둘 다 살아남게 */
-const FPF=new Map(),FU_SKIP=new Set(["id","upd","fu","brSeen","photo","photos","chartImg","cut","cutOf","receipt"]);
+const FPF=new Map(),FU_SKIP=new Set(["id","upd","fu","brSeen","cut","cutOf"]);
+/* 사진 칸도 칸별 시각으로 봐요 (예전엔 옷 전체 시각만 봐서, 폰에서 사진을 바꾼 뒤 PC에서 메모만 고쳐도 사진이 예전 것으로 돌아갔어요) */
+const PHF=["photo","photos","chartImg","receipt"];
+const refOf=v=>Array.isArray(v)?JSON.stringify(v.map(toRef)):(toRef(v)||"");const hasPh=v=>Array.isArray(v)?v.length>0:!!v;
 function fieldsOf(it){const o=packItem(it),m={};for(const k of Object.keys(o))if(!FU_SKIP.has(k))m[k]=JSON.stringify(o[k]);return m}
+window.archiveFields=fieldsOf;
 function stampChanges(){const now=Date.now(),seen=new Set();
   for(const it of ITEMS){seen.add(it.id);const f=fpOf(it),old=FP.get(it.id);
     if(old===undefined){if(!it.upd)it.upd=(now-idTime(it.id)<6e4)?now:idTime(it.id)}
@@ -1307,13 +1409,26 @@ function stampChanges(){const now=Date.now(),seen=new Set();
 {const _pa3=persistAll;persistAll=async function(){try{stampChanges()}catch(e){}return _pa3.apply(this,arguments)}}
 /* 드라이브에 올리는 내용 (v2: 고친 시간 · 지운 기록 · 브랜드 포함) */
 buildBackup=async function(){await persistAll();let prefs={};try{prefs=JSON.parse(prefsStr())}catch(e){}
-  return JSON.stringify({app:"archive",v:2,at:new Date().toISOString(),items:ITEMS,dels:DELS,prefs,prefsUpd:prefsUpd(),brands:(typeof BR!=="undefined"?{brands:BR.brands,shops:BR.shops}:null)})};
+  return JSON.stringify({app:"archive",v:2,at:new Date().toISOString(),items:ITEMS,dels:DELS,prefs,prefsUpd:prefsUpd(),brands:(typeof BR!=="undefined"?{brands:BR.brands,shops:BR.shops,dels:BR.dels||{},adds:BR.adds||{}}:null)})};
+/* 브랜드 · 편집샵 · 링크를 지운 시각(BR.dels)과 다시 넣은 시각(BR.adds)을 같이 맞춰요 (예전엔 지워도 동기화하면 되살아났어요) */
+const brId=(kind,x,url)=>kind+"|"+brKey(x&&x.name)+(url?"|"+url:"");
+function brAll(){const s=new Set();for(const kind of ["brands","shops"])for(const x of BR[kind]||[]){s.add(brId(kind,x));for(const l of x.links||[])if(l&&l.url)s.add(brId(kind,x,l.url))}return s}
+let BRS=typeof BR!=="undefined"?brAll():new Set();
+function stampBR(){const cur=brAll(),now=Date.now();BR.dels=BR.dels||{};BR.adds=BR.adds||{};for(const k of BRS)if(!cur.has(k))BR.dels[k]=now;for(const k of cur)if(!BRS.has(k)&&BR.dels[k])BR.adds[k]=now;BRS=cur}
+const brGone=k=>!!((BR.dels||{})[k]&&!((+(BR.adds||{})[k]||0)>+BR.dels[k]));
+/* 지운 · 다시 넣은 시각이 저쪽보다 새로우면 올릴 게 있는 거예요 */
+const brNewer=R=>["dels","adds"].some(f=>Object.keys(BR[f]||{}).some(k=>!((+((R&&R[f])||{})[k]||0)>=+BR[f][k])));
+/* 백업 파일에서 되살릴 때는 지웠던 브랜드도 다시 넣어요 */
+function restoreBR(rb){if(!rb||typeof BR==="undefined")return;const now=Date.now();for(const kind of ["brands","shops"])for(const x of rb[kind]||[])for(const k of [brId(kind,x),...(x.links||[]).map(l=>brId(kind,x,l.url))])if(brGone(k))(BR.adds=BR.adds||{})[k]=now;mergeBR({brands:rb.brands,shops:rb.shops})}
 function mergeBR(rb){if(!rb||typeof BR==="undefined")return false;let ch=false;
-  for(const kind of ["brands","shops"])for(const x of (rb[kind]||[])){const mine=brFind(BR[kind],x.name);
+  for(const f of ["dels","adds"])for(const [k,t] of Object.entries(rb[f]||{}))if(!((+(BR[f]||{})[k]||0)>=+t)){(BR[f]=BR[f]||{})[k]=+t;ch=true}
+  for(const kind of ["brands","shops"]){const keep=(BR[kind]||[]).filter(x=>!brGone(brId(kind,x)));if(keep.length!==(BR[kind]||[]).length){BR[kind]=keep;ch=true}
+    for(const x of BR[kind]||[]){const L=(x.links||[]).filter(l=>!brGone(brId(kind,x,l.url)));if(L.length!==(x.links||[]).length){x.links=L;ch=true}}}
+  for(const kind of ["brands","shops"])for(const x0 of (rb[kind]||[])){if(!x0||brGone(brId(kind,x0)))continue;const x={...x0,links:(x0.links||[]).filter(l=>l&&!brGone(brId(kind,x0,l.url)))};const mine=brFind(BR[kind],x.name);
     if(!mine){BR[kind].push(JSON.parse(JSON.stringify(x)));ch=true;continue}
     for(const l of (x.links||[]))if(!(mine.links=mine.links||[]).some(y=>y.url===l.url)){mine.links.push(l);ch=true}
     const tk=kind==="brands"?"shops":"brands";for(const t of (x[tk]||[]))if(!(mine[tk]=mine[tk]||[]).some(y=>brKey(y)===brKey(t))){mine[tk].push(t);ch=true}}
-  if(ch){saveBR();if($("brandsPanel")&&$("brandsPanel").classList.contains("on"))renderBR()}return ch}
+  if(ch){BRS=brAll();saveBR();if($("brandsPanel")&&$("brandsPanel").classList.contains("on"))renderBR()}return ch}
 function mergeRemote(R){const out={added:0,changed:0,removed:0,prefs:false};if(!R||R.app!=="archive"||!Array.isArray(R.items))return out;
   stampChanges();
   for(const [id,t] of Object.entries(R.dels||{}))if(!DELS[id]||DELS[id]<t)DELS[id]=t;
@@ -1323,20 +1438,38 @@ function mergeRemote(R){const out={added:0,changed:0,removed:0,prefs:false};if(!
     if(!l){fresh.push(r);continue}
     if(ru>(+l.upd||0)||(r.fu&&Object.keys(r.fu).some(k=>(+r.fu[k]||0)>(l.fu?(+l.fu[k]||0):(+l.upd||0))))){
       /* 칸별로 더 나중에 고친 쪽을 써요 (칸별 시각이 없으면 옷 전체 시각) · 사진은 한쪽에만 있으면 지켜요 */
-      const lu=+l.upd||0,before=JSON.stringify(packItem(l));const fu={...(l.fu||{})};
-      for(const k of new Set([...Object.keys(l),...Object.keys(r)])){if(k==="id"||k==="upd"||k==="fu")continue;
-        if(PF.includes(k)||k==="photos"){const has=v=>Array.isArray(v)?v.length>0:!!v;if(!has(l[k])&&has(r[k]))l[k]=r[k];else if(has(r[k])&&ru>lu)l[k]=r[k];continue}
+      const lu=+l.upd||0,before=JSON.stringify(packItem(l));const fu={...(l.fu||{})};let newPhoto=false;
+      for(const k of new Set([...Object.keys(l),...Object.keys(r)])){if(k==="id"||k==="upd"||k==="fu"||k==="cut"||k==="cutOf")continue;
+        if(PHF.includes(k)){const tl=+((l.fu||{})[k]||0),tr=+((r.fu||{})[k]||0);
+          /* 고친 시각이 있으면 나중 것(지운 것도 포함) · 둘 다 없으면 예전 방식: 한쪽에만 있으면 지키고, 둘 다 있으면 나중에 고친 옷 */
+          if(!(tl||tr?tr>tl:hasPh(r[k])&&(!hasPh(l[k])||ru>lu)))continue;if(tr)fu[k]=tr;
+          if(refOf(l[k])!==refOf(r[k])){if(k in r)l[k]=r[k];else delete l[k];if(k==="photo")newPhoto=true}continue}
         const tl=l.fu?(+l.fu[k]||0):lu,tr=r.fu?(+r.fu[k]||0):ru;/* 칸별 시각을 쓰는 옷은 안 고친 칸을 '오래된 값'으로 봐요 */
         if(tr>tl){if(k in r)l[k]=r[k];else delete l[k];if(r.fu&&r.fu[k])fu[k]=r.fu[k]}}
+      /* 배경 지운 그림은 그 사진과 한 쌍으로만 옮겨요 */
+      if(r.cut&&refOf(l.photo)===refOf(r.photo)&&(newPhoto||!l.cut||ru>lu)){l.cut=r.cut;if(r.cutOf)l.cutOf=r.cutOf}else if(newPhoto){delete l.cut;delete l.cutOf}
       l.fu=fu;l.upd=Math.max(lu,ru);if(JSON.stringify(packItem(l))!==before||ru>lu)out.changed++}
-    else{let fill=false;PF.forEach(f=>{if(!l[f]&&r[f]){l[f]=r[f];fill=true}});if(!(Array.isArray(l.photos)&&l.photos.length)&&Array.isArray(r.photos)&&r.photos.length){l.photos=r.photos;fill=true}if(fill)out.changed++}}
+    /* 우리가 더 나중에 고친 옷: 빈 사진 칸만 채워요 (우리가 일부러 지운 칸은 그대로) */
+    else{let fill=false;for(const f of PHF)if(!hasPh(l[f])&&hasPh(r[f])&&!(l.fu&&l.fu[f])){l[f]=r[f];fill=true}
+      if(!l.cut&&r.cut&&refOf(l.photo)===refOf(r.photo)){l.cut=r.cut;if(r.cutOf)l.cutOf=r.cutOf;fill=true}if(fill)out.changed++}}
   fresh.sort((a,b)=>(b.upd||0)-(a.upd||0));if(fresh.length){ITEMS.unshift(...fresh);out.added=fresh.length}
   for(let i=ITEMS.length-1;i>=0;i--){const it=ITEMS[i];if(DELS[it.id]&&DELS[it.id]>=(+it.upd||0)){ITEMS.splice(i,1);out.removed++}}
   for(const id of Object.keys(DELS))if(!ITEMS.some(x=>x.id===id)&&!FP.has(id)){}
   saveDels();FP.clear();FPF.clear();ITEMS.forEach(it=>{FP.set(it.id,fpOf(it));FPF.set(it.id,fieldsOf(it))});
   if((+R.prefsUpd||0)>prefsUpd()&&R.prefs){try{const cur=JSON.parse(prefsStr());const np=JSON.stringify({...R.prefs,onboarded:cur.onboarded||R.prefs.onboarded});
     if(np!==prefsStr()){localStorage.setItem("archive-prefs",np);localStorage.setItem("archive-prefs-last",np);localStorage.setItem("archive-prefs-upd",String(R.prefsUpd));out.prefs=true}}catch(e){}}
-  mergeBR(R.brands);return out}
+  mergeBR(R.brands);
+  /* 드라이브 목록에 없는 우리 것(옷 · 더 나중에 고친 칸 · 지운 기록 · 설정 · 브랜드)이 있으면 꼭 올려요 */
+  const rm=new Map(R.items.map(x=>[x.id,x])),brN=o=>["brands","shops"].reduce((n,k)=>n+((o&&o[k])||[]).reduce((m,x)=>m+1+(x.links||[]).length+(x.shops||[]).length+(x.brands||[]).length,0),0);
+  out.push=ITEMS.some(it=>{const r=rm.get(it.id);return !r||(+it.upd||0)>(+r.upd||0)||Object.keys(it.fu||{}).some(k=>(+it.fu[k]||0)>(+((r.fu||{})[k])||0))})
+    ||Object.keys(DELS).some(id=>!((+((R.dels||{})[id])||0)>=DELS[id]))||prefsUpd()>(+R.prefsUpd||0)||(typeof BR!=="undefined"&&(brN(BR)>brN(R.brands)||brNewer(R.brands)));
+  return out}
+/* 드라이브 목록 읽기: 덜 받았거나 깨져 있으면 멈춰요 (모르는 채로 올리면 다른 기기 기록을 덮어써요) */
+async function readList(f,interactive){const t=(await (await drive(`drive/v3/files/${f.id}?alt=media`,{},interactive)).text()).trim();
+  const cut=()=>new Error("드라이브 기록을 다 받지 못했어요 · 잠시 뒤 다시 맞출게요");
+  if(!t||t==="{}"){if(+f.size>2)throw cut();return null} /* 막 만들어진 빈 목록 (파일에 내용이 있는데 빈 채로 받았으면 끊긴 거예요) */
+  let R=null;try{R=JSON.parse(t)}catch(e){}
+  if(!R||R.app!=="archive"||!Array.isArray(R.items))throw cut();return R}
 let syncing=null;
 async function syncNow(interactive){if(syncing)return syncing;syncing=(async()=>{
   let f=await findBackup(interactive);let res={added:0,changed:0,removed:0,prefs:false};
@@ -1385,6 +1518,8 @@ function canon(u){const id=musinsaId(u);if(id)return "https://www.musinsa.com/pr
 const GSEARCH=/(^|\.)google\.[a-z.]+$/i;
 function hdrOf(r,k){const h=(r&&r.headers)||{};for(const x in h)if(x.toLowerCase()===k)return h[x];return ""}
 function unwrapGoogle(u){try{const x=new URL(u);if(!GSEARCH.test(x.hostname))return u;for(const k of ["url","q","u","link"]){const v=x.searchParams.get(k);if(v&&/^https?:\/\//i.test(v))return v}}catch(e){}return u}
+/* 큰 플랫폼 · 구글의 짧은 링크는 넘어가는 주소만 보고, 화면 내용은 받아도 안 봐요 */
+const ADDR_ONLY=/(^|\.)(musinsa\.link|kko\.to|share\.google|goo\.gl|g\.co|search\.app)$/i;
 async function hopResolve(u){let cur=u,body="";
   for(let i=0;i<6;i++){let h="";try{h=new URL(cur).hostname}catch(e){break}
     if(i>0){cur=unwrapGoogle(cur);try{h=new URL(cur).hostname}catch(e){break}
@@ -1398,6 +1533,7 @@ async function hopResolve(u){let cur=u,body="";
     /* 기기에서 주소 이동을 이미 따라간 경우: 도착 주소만 확인하고, 큰 플랫폼이면 받은 내용은 버려요 */
     const fin=r.url&&/^https?:/.test(r.url)?r.url:cur;
     if(fin!==cur&&(noFetch(fin)||!SHORT.test((()=>{try{return new URL(fin).hostname}catch(e){return ""}})())))return {url:unwrapGoogle(fin),body:""};
+    if(noFetch(cur)||ADDR_ONLY.test(h))return {url:cur,body:""};
     body=typeof r.data==="string"?r.data:"";return {url:fin,body}}
   return {url:cur,body}}
 async function resolveLink(u){u=canon(u);let host="";try{host=new URL(u).hostname}catch(e){return u}
@@ -1435,17 +1571,20 @@ function nameFromShare(t){t=String(t||"");
   const i=t.search(/https?:\/\//i);const pre=clean(i>0?t.slice(0,i):"");if(ok(pre))return pre;
   const parts=t.replace(/https?:\/\/\S+/gi,"\n").split(/\n+/).map(clean).filter(ok);
   return parts.sort((a,b)=>b.length-a.length)[0]||""}
-{const _rp2=readProduct;readProduct=async function(url){url=canon(url);const _st=shopStore(),_o=originOf(url);if(_st.terms[_o]&&_st.terms[_o].result==="ban"){const e=new Error("이 쇼핑몰은 약관상 앱이 자동으로 읽을 수 없어요");e.noFetch=true;throw e}if(noFetch(url)){const e=new Error("이 쇼핑몰은 약관상 앱이 자동으로 읽을 수 없어요");e.noFetch=true;throw e}if(!window.__testPages){try{const u=new URL(url);const rr=await robotsRules(u.origin);if(!robotsOk(rr,u.pathname+u.search)){const e=new Error("이 쇼핑몰은 robots.txt로 프로그램 접근을 막아 둔 주소예요");e.noFetch=true;throw e}}catch(e){if(e.noFetch)throw e}}return _rp2(url)};window.archiveReadProduct=readProduct}
+/* 상품 읽기: robots.txt · 약관은 getText가 접속 직전에 확인해요 · 여기서는 금지로 아는 곳을 먼저 거르고, 사진이 어느 페이지 것인지 기억해 둬요 */
+{const _rp2=readProduct;readProduct=async function(url){url=canon(url);const t=termsNow(originOf(url));if(noFetch(url)||t&&t.result==="ban"&&!t.old)throw ruleErr("이 쇼핑몰은 약관상 앱이 자동으로 읽을 수 없어요");
+  const P=await _rp2(url);imgFrom([...(P.images||[]),...(P.detail||[])],url);return P};window.archiveReadProduct=readProduct}
 window.__pickUrl=pickUrl;window.__resolveLink=resolveLink;
 
 /* ---------- 20) 동기화 v3: 사진은 드라이브에 따로 (목록 파일은 가볍게) ---------- */
 const PHOTO_PREFIX="p_";
 function buildSync(){let prefs={};try{prefs=JSON.parse(prefsStr())}catch(e){}
   return JSON.stringify({app:"archive",v:3,at:new Date().toISOString(),items:ITEMS.map(packItem),dels:DELS,prefs,prefsUpd:prefsUpd(),brands:(typeof BR!=="undefined"?{brands:BR.brands,shops:BR.shops}:null)})}
-async function listPhotos(interactive){const out=new Map();let tok="";
+/* 올리다 끊겨서 내용이 빈 사진 파일은 '없는 사진'으로 봐요 → 다음 동기화 때 그 자리에 다시 올려요 */
+async function listPhotos(interactive){const out=new Map();out.empty=new Map();let tok="";
   for(let i=0;i<20;i++){const q=encodeURIComponent(`name contains '${PHOTO_PREFIX}'`);
-    const r=await drive(`drive/v3/files?spaces=appDataFolder&q=${q}&fields=nextPageToken,files(id,name)&pageSize=1000${tok?"&pageToken="+encodeURIComponent(tok):""}`,{},interactive);const j=await r.json();
-    (j.files||[]).forEach(f=>{const m=/^p_(.+)\.txt$/.exec(f.name||"");if(m)out.set(m[1],f.id)});if(!j.nextPageToken)break;tok=j.nextPageToken}
+    const r=await drive(`drive/v3/files?spaces=appDataFolder&q=${q}&fields=nextPageToken,files(id,name,size)&pageSize=1000${tok?"&pageToken="+encodeURIComponent(tok):""}`,{},interactive);const j=await r.json();
+    (j.files||[]).forEach(f=>{const m=/^p_(.+)\.txt$/.exec(f.name||"");if(m)(f.size!=null&&!(+f.size>0)?out.empty:out).set(m[1],f.id)});if(!j.nextPageToken)break;tok=j.nextPageToken}
   return out}
 async function putPhotoLocal(key,data){try{const t=tx("photos","readwrite");t.objectStore("photos").put(data,key);await new Promise((ok,no)=>{t.oncomplete=ok;t.onerror=()=>no(t.error)});knownPhotos.add(key);photoKey.set(data,key)}catch(e){}}
 function refsIn(it){const r=[];PF.forEach(f=>{if(typeof it[f]==="string")r.push([f,null,it[f]])});(it.photos||[]).forEach((u,i)=>{if(typeof u==="string")r.push(["photos",i,u])});return r}
@@ -1475,26 +1614,31 @@ async function uploadPhotos(remote,interactive){let up=0;const seen=new Set();
     if(v.startsWith("idb:")){const k0=v.slice(4);if(remote.has(k0)||seen.has(k0))continue;const d=await getOne("photos",k0).catch(()=>null);if(!d||!d.startsWith("data:"))continue;v=d;photoKey.set(d,k0)}
     if(!v.startsWith("data:"))continue;let k=photoKey.get(v);if(!k){k=hashStr(v);photoKey.set(v,k)}
     if(seen.has(k)||remote.has(k))continue;seen.add(k);
-    const r=await drive("drive/v3/files?fields=id",{method:"POST",headers:{"Content-Type":"application/json"},data:{name:PHOTO_PREFIX+k+".txt",parents:["appDataFolder"],mimeType:"text/plain"}},interactive);const f=await r.json();
-    if(!f||!f.id)continue;await drive(`upload/drive/v3/files/${f.id}?uploadType=media`,{method:"PATCH",headers:{"Content-Type":"text/plain"},data:v},interactive);remote.set(k,f.id);up++}
+    let fid=remote.empty&&remote.empty.get(k);
+    if(!fid){const r=await drive("drive/v3/files?fields=id",{method:"POST",headers:{"Content-Type":"application/json"},data:{name:PHOTO_PREFIX+k+".txt",parents:["appDataFolder"],mimeType:"text/plain"}},interactive);const f=await r.json();fid=f&&f.id}
+    if(!fid)continue;await drive(`upload/drive/v3/files/${fid}?uploadType=media`,{method:"PATCH",headers:{"Content-Type":"text/plain"},data:v},interactive);remote.set(k,fid);up++}
   return up}
 syncNow=async function(interactive){if(syncing)return syncing;syncing=(async()=>{
+  /* 저장된 기록을 다 읽은 뒤에만 맞춰요 */
+  if(!loaded)await Promise.race([loadedP,new Promise(r=>setTimeout(r,30000))]);if(!loaded)throw new Error("기록을 아직 다 읽지 못했어요 · 앱을 껐다 켜 주세요");
   let f=await findBackup(interactive);let res={added:0,changed:0,removed:0,prefs:false};let remote=null;
-  if(f&&f.modifiedTime!==G.syncMod){const r=await drive(`drive/v3/files/${f.id}?alt=media`,{},interactive);let R=null;try{R=await r.json()}catch(e){}
+  if(f&&f.modifiedTime!==G.syncMod){const R=await readList(f,interactive);
     if(R){res=mergeRemote(R);
       if(ITEMS.some(it=>refsIn(it).some(([,,v])=>v.startsWith("idb:")))){remote=await listPhotos(interactive);const pr=await resolvePhotos(remote,interactive);if(pr.got)devLog({k:"ok",host:"동기화",msg:`사진 ${pr.got}장 받음${pr.miss?" · 못 받은 사진 "+pr.miss:""}`});if(pr.fixed)res.photos=pr.fixed}
       /* 사진만 새로 받아도 화면을 다시 그려요 (예전엔 옷 기록이 바뀔 때만 → 사진 칸이 빈 채로 남았어요) */
-      if(res.added||res.changed||res.removed||res.photos){if(typeof renderPins==="function")renderPins();if(typeof updateCounts==="function")updateCounts();if(typeof buildTree==="function")buildTree()}}}
+      if(res.added||res.changed||res.removed||res.photos){if(typeof renderPins==="function")renderPins();if(typeof updateCounts==="function")updateCounts();if(typeof buildTree==="function")buildTree()}}
+    else res.push=true} /* 드라이브 목록이 비어 있으면 내 기록을 꼭 올려요 */
   if(ITEMS.some(it=>refsIn(it).some(([,,v])=>v.startsWith("idb:")))){if(!remote)remote=await listPhotos(interactive);const pr=await resolvePhotos(remote,interactive);
     if(pr.fixed&&typeof renderPins==="function")renderPins();if(pr.miss)devLog({k:"warn",host:"동기화",msg:`사진 ${pr.miss}장을 드라이브에서 못 찾음 (${NATIVE?"폰":window.ARCHIVE_WEB?"PC 홈페이지":"PC"} · 드라이브 사진 ${remote.size}장)`})}
   inBk=true;try{await persistAll()}finally{inBk=false}
   if(!remote)remote=await listPhotos(interactive);
   const up=await uploadPhotos(remote,interactive);
   /* 받은 뒤 그새 다른 기기가 올렸으면 한 번 더 받아 합친 뒤 올려요 (두 기기가 동시에 동기화해도 서로 덮어쓰지 않게) */
-  if(f){try{const f2=await findBackup(interactive);if(f2&&f2.modifiedTime!==f.modifiedTime){const r2=await drive(`drive/v3/files/${f2.id}?alt=media`,{},interactive);let R2=null;try{R2=await r2.json()}catch(e){}
-    if(R2){const m2=mergeRemote(R2);res.added+=m2.added;res.changed+=m2.changed;res.removed+=m2.removed;if((m2.added||m2.changed||m2.removed)&&typeof renderPins==="function")renderPins()}f=f2}}catch(e){}}
-  const json=buildSync();const h=hashStr(json);
-  if(h!==G.lastHash||!f||up){
+  if(f){const f2=await findBackup(interactive);if(f2&&f2.modifiedTime!==f.modifiedTime){const R2=await readList(f2,interactive);
+    if(R2){const m2=mergeRemote(R2);res.added+=m2.added;res.changed+=m2.changed;res.removed+=m2.removed;res.push=m2.push;if((m2.added||m2.changed||m2.removed)&&typeof renderPins==="function")renderPins()}else res.push=true;f=f2}}
+  /* 바뀐 게 있을 때만 올려요 (만든 시각은 빼고, 나머지 글자는 하나도 빠짐없이 비교) */
+  const json=buildSync();const h=hashStr(json.replace(/"at":"[^"]*",/,""),true);
+  if(h!==G.lastHash||!f||up||res.push){
     if(!f){const r=await drive("drive/v3/files?fields=id",{method:"POST",headers:{"Content-Type":"application/json"},data:{name:BKNAME,parents:["appDataFolder"],mimeType:"application/json"}},interactive);f=await r.json();if(!f||!f.id)throw new Error("드라이브에 파일을 만들지 못했어요")}
     const u=await drive(`upload/drive/v3/files/${f.id}?uploadType=media&fields=id,size,modifiedTime`,{method:"PATCH",headers:{"Content-Type":"application/json"},data:json},interactive);
     let uj={};try{uj=await u.json()}catch(e){}G.syncMod=uj.modifiedTime||"";G.lastHash=h}
@@ -1517,13 +1661,20 @@ restoreFromDrive=async function(f){const r=await drive(`drive/v3/files/${f.id}?a
   G.syncMod="";saveG();if(typeof renderPins==="function")renderPins();await persistAll();return {items:ITEMS}};
 
 /* ---------- 21) 재입고 · 가격 알림 백그라운드 (앱이 꺼져 있어도 6시간마다) ---------- */
-function watchList(){const st=shopStore();return ITEMS.filter(x=>x.kind==="wish"&&x.alert&&(x.alert.restock||x.alert.price)).map(it=>{
+/* 폰이 혼자 확인할 때도 규칙을 지키게: 약관을 확인한(금지 아님) 쇼핑몰만 넘겨요 · robots.txt와 쉬는 시간은 폰 쪽(ShopRules)이 그때그때 다시 확인해요 */
+const wantsAlert=x=>x.kind==="wish"&&x.alert&&(x.alert.restock||x.alert.price);
+function watchList(){const st=shopStore();return ITEMS.filter(wantsAlert).map(it=>{
     const my=(typeof myCols==="function"?myCols(it).names[0]:"")||"";
-    const sellers=(it.sellers||[]).filter(s=>{if(!/^https?:/.test(s.url||"")||noFetch(s.url))return false;const o=originOf(s.url);const t=st.terms[o];if(t&&t.result==="ban")return false;const rb=(st.robots||{})[o];if(rb){try{const u=new URL(s.url);if(!robotsOk(rb,u.pathname+u.search))return false}catch(e){}}return true})
-      .map(s=>({url:s.url,shop:s.shop||"",price:s.price||"",stock:s.stock||null}));
+    const sellers=(it.sellers||[]).filter(s=>{if(!/^https?:/.test(s.url||"")||noFetch(s.url)||SHORT.test(hostOf(s.url)))return false;const o=originOf(s.url);const t=termsNow(o,st);if(!t||t.result==="ban")return false;const rb=(st.robots||{})[o];if(rb){try{const u=new URL(s.url);if(!robotsOk(rb,u.pathname+u.search))return false}catch(e){}}return true})
+      .map(s=>({url:s.url,shop:s.shop||"",price:s.price||"",stock:s.stock||null,target:window.archiveFx.inCur(+(it.alert.target||0),curOf(s.price))}));
     return {id:it.id,title:(it.brand?it.brand+" ":"")+it.name+(it.optColor?" ("+it.optColor+")":""),color:it.optColor||"",my,restock:!!it.alert.restock&&!(it.sellers||[]).every(s=>s.mto),price:!!it.alert.price,target:+(it.alert.target||0),sellers}}).filter(w=>w.sellers.length)}
+/* 아직 약관을 확인하지 않은 쇼핑몰은 먼저 확인해요 (쇼핑몰마다 한 번) */
+let prepping=false;
+async function prepWatch(){if(!Http||prepping)return;const st=shopStore(),todo=new Set();
+  for(const it of ITEMS)if(wantsAlert(it))for(const s of (it.sellers||[]))if(/^https?:/.test(s.url||"")&&!noFetch(s.url)&&!SHORT.test(hostOf(s.url))){const o=originOf(s.url);if(o&&!termsFresh(termsNow(o,st)))todo.add(o)}
+  if(!todo.size)return;prepping=true;try{for(const o of todo){try{await termsOf(o)}catch(e){}}}finally{prepping=false}}
 let lastWatch="";
-async function pushWatch(){if(!NTP||!NTP.setWatch)return;try{const j=JSON.stringify(watchList());if(j===lastWatch)return;lastWatch=j;const fr=(typeof alertCfg!=="undefined"&&+alertCfg.freq)||3;await NTP.setWatch({json:j,hours:Math.round(24/fr)})}catch(e){devLog({k:"err",msg:"알림 목록 넘기기: "+(e.message||e)})}}
+async function pushWatch(){if(!NTP||!NTP.setWatch||window.archiveDesktop)return;await prepWatch();try{const j=JSON.stringify(watchList());if(j===lastWatch)return;lastWatch=j;const fr=(typeof alertCfg!=="undefined"&&+alertCfg.freq)||3;await NTP.setWatch({json:j,hours:Math.round(24/fr)})}catch(e){devLog({k:"err",msg:"알림 목록 넘기기: "+(e.message||e)})}}
 async function pullWatch(){if(!NTP||!NTP.pullAlerts)return;let r;try{r=await NTP.pullAlerts()}catch(e){return}
   let ups=[];try{ups=JSON.parse(r.updates||"[]")}catch(e){}let changed=false;
   for(const u of ups){const it=ITEMS.find(x=>x.id===u.id);if(!it)continue;const s=(it.sellers||[]).find(x=>x.url===u.url);if(!s)continue;
@@ -1638,7 +1789,8 @@ const SRC_APPS=[
    주문일 · 주문번호 · 결제 금액 · 옵션(색 · 사이즈) · 상품 이름만 읽어요
    이름 · 주소 · 전화번호 · 이메일 줄은 아예 안 읽어요 (캡처 사진은 증거로 내 기록에만 보관) */
 const ORDER_KEY=/주문\s*번호|주문\s*일(자|시)?|주문\s*상세|주문\s*내역|결제\s*(금액|수단|완료|정보)|구매\s*확정|배송\s*(완료|중|준비)|주문\s*완료|order\s*(no|number|date|details?)/ig;
-const PII_LINE=/받는\s*(분|사람)|수령인|수취인|주문자|구매자|주소|우편\s*번호|연락처|휴대\s*폰|핸드폰|전화|010[-\s.]?\d{3,4}|\d{2,3}-\d{3,4}-\d{4}|배송지|배송\s*메모|요청\s*사항|이메일|@|공동\s*현관|카드\s*번호|\*{3,}|님$/;
+/* 전화번호 모양은 앞에 다른 숫자가 없을 때만 (주문번호 202401011234… 속의 010을 전화번호로 착각하지 않게) */
+const PII_LINE=/받는\s*(분|사람)|수령인|수취인|주문자|구매자|주소|우편\s*번호|연락처|휴대\s*폰|핸드폰|전화|(^|\D)010[-\s.]?\d{3,4}|\+82|(^|\D)\d{2,3}-\d{3,4}-\d{4}(?!\d)|배송지|배송\s*메모|요청\s*사항|이메일|@|공동\s*현관|카드\s*번호|\*{3,}|님$/;
 function readOrder(lines){const L0=(lines||[]).map(x=>String(x||"").trim()).filter(Boolean);const all=L0.join("\n");
   const hits=new Set((all.match(ORDER_KEY)||[]).map(x=>x.replace(/\s/g,"").slice(0,4)));
   /* 구매(결제) 화면: 주문 글자는 없어도 '사이즈/옵션:' + '수량' + 가격이 같이 있으면 산 옷으로 봐요 */
@@ -1675,21 +1827,37 @@ const LB_SHOT=/(총장|기장|어깨|가슴|소매|화장|허리|엉덩이|힙|�
 /* 캡처 표 뒤에 붙은 설명 줄(숫자가 칸 수보다 적은 줄) 빼기 */
 function shotRowsClean(c){if(!c||!c.cols||c.cols.length<2)return c;const num=t=>/^\d+(\.\d+)?$/.test(String(t||"").trim());
   const rows=c.rows.filter(r=>!num(r[0])&&String(r[0]||"").length<=16&&r.slice(1).filter(num).length>=c.cols.length);return rows.length?{...c,rows}:c}
-async function chartFromShot(dataUrl){const st=OCR?await OCR.read({data:dataUrl}):null;if(!st)return null;
-  const text=(st.text||"")+" "+(st.words||[]).map(w=>w.t).join(" ");const labs=(text.match(new RegExp(LB_SHOT.source,"gi"))||[]).length;
-  if(labs<2)return {r:st};let c=chartFromRows(wordsToRows(st.words));c=shotRowsClean(c);try{c=legendChart(c,ocrLines(st))}catch(e){}return {r:st,chart:c&&c.rows.length&&c.cols.length?c:null}}
+/* 보관할 캡처: 세로로 긴 캡처도 글자가 보이게 줄여요 (small = 상품 사진으로 쓸 때는 긴 쪽 기준) · 못 줄이면 그대로 */
+const dataBlob=d=>{const i=d.indexOf(","),s=atob(d.slice(i+1)),u=new Uint8Array(s.length);for(let k=0;k<s.length;k++)u[k]=s.charCodeAt(k);return new Blob([u],{type:(d.match(/^data:([^;,]+)/)||[])[1]||"image/jpeg"})};
+async function keepShot(d,small){try{return await blobToDataURL(await shrink(dataBlob(d),2600,!small))}catch(e){return d}}
+/* 세로로 아주 긴 캡처는 조각으로 나눠 읽고 하나로 합쳐요 (한 번에 읽으면 작은 글씨를 놓쳐요) */
+async function ocrShot(d){const im=await new Promise(ok=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>ok(null);i.src=d});const W=im?im.naturalWidth:0,H=im?im.naturalHeight:0;
+  if(!im||H<=4000||H<=W*3)return OCR.read({data:d});const step=2400,over=240,words=[],text=[];
+  for(let y=0;y<H;y+=step){const last=y+step+over>=H;const r=await OCR.read({data:await cropData(d,{x:0,y,w:W,h:Math.min(step+over,H-y)})});const k=r.w?W/r.w:1;text.push(r.text||"");
+    for(const w of r.words||[]){const cy=(w.y+w.h/2)*k;if((y&&cy<over/2)||(!last&&cy>=step+over/2))continue;words.push({...w,x:w.x*k,y:w.y*k+y,w:w.w*k,h:w.h*k})}
+    if(last)break}
+  return {words,text:text.join("\n"),w:W,h:H}}
+/* 캡처를 그 옷에 넣기: 캡처 사진은 사이즈표 사진으로 저장하고, 표를 읽었으면 표도 채워요 (상품 사진은 그대로) */
+async function putShot(it,dataUrl,chart){const img=await keepShot(dataUrl);it=ITEMS.find(x=>x.id===it.id)||it;it.chartImg=img;it.upd=Date.now();
+  if(chart){it.chart=normChart(chart,it.c);it.chartGen=false;it.chartSrc="shot";delete it.chartFail}
+  dtSave(it,chart?`캡처에서 사이즈표를 읽었어요 · ${it.chart.cols.join(" · ")} · 사진도 저장했어요`:"캡처 사진을 이 옷에 저장했어요"+(OCR?" · 표로는 못 읽었어요(표 부분만 캡처하면 표도 채워요)":""))}
+async function chartFromShot(dataUrl){const st=OCR?await ocrShot(dataUrl):null;if(!st)return null;
+  const text=(st.text||"")+" "+(st.words||[]).map(w=>w.t).join(" ");const hit=text.match(new RegExp(LB_SHOT.source,"gi"))||[],labs=new Set(hit.map(x=>x.toLowerCase())).size;/* labs = 서로 다른 치수 이름 수 */
+  if(hit.length<2)return {r:st,labs};let c=chartFromRows(wordsToRows(st.words));c=shotRowsClean(c);try{c=legendChart(c,ocrLines(st))}catch(e){}return {r:st,labs,chart:c&&c.rows.length&&c.cols.length?c:null}}
 async function fromShot(dataUrl){
   if(OCR){const dtOpen=typeof dt!=="undefined"&&dt.classList.contains("on");const recOpen=rec.classList.contains("on");
     if(dtOpen||recOpen){let res=null;try{res=await chartFromShot(dataUrl)}catch(e){}
       if(res&&res.chart){
-        if(recOpen){recChart=res.chart;renderChart();const ex=$("sztEx");if(ex)ex.hidden=true;toast(`캡처에서 사이즈표를 읽었어요 · ${res.chart.cols.join(" · ")}`);return}
-        const it=ITEMS.find(x=>x.id===dtId);if(it){it.chart=normChart(res.chart,it.c);it.chartGen=false;it.upd=Date.now();dtSave(it,`캡처에서 사이즈표를 읽었어요 · ${res.chart.cols.join(" · ")}`);return}}
-      if(res&&res.r&&!res.chart&&LB_SHOT.test(res.r.text||"")&&dtOpen){toast("사이즈표 모양을 못 읽었어요 · 표 부분만 보이게 다시 캡처해 주세요");return}}}
+        if(recOpen){recChart=res.chart;recChartImg=await keepShot(dataUrl);renderChart();const ex=$("sztEx");if(ex)ex.hidden=true;toast(`캡처에서 사이즈표를 읽었어요 · ${res.chart.cols.join(" · ")} · 저장하면 사진도 같이 들어가요`);return}
+        const it=ITEMS.find(x=>x.id===dtId);if(it){await putShot(it,dataUrl,res.chart);return}}
+      /* 치수 이름이 2개 이상 보이면 사이즈표 캡처예요: 표로 못 읽어도 사진은 저장 (이미 넣어 둔 사진은 안 바꿔요) */
+      if(res&&!res.chart&&res.labs>=2&&dtOpen){if(recOpen){recChartImg=await keepShot(dataUrl);renderChart();toast("사이즈표 사진을 넣었어요 · 표로는 못 읽었어요(표 부분만 캡처하면 표도 채워요)");return}
+        const it=ITEMS.find(x=>x.id===dtId);if(it&&!it.chartImg)await putShot(it,dataUrl,null);else toast("표로는 못 읽었어요 · 이미 넣어 둔 사이즈표 사진은 그대로 뒀어요(바꾸려면 사진을 빼고 다시 공유해 주세요)",6000);return}}}
   if(!rec.classList.contains("on")){openRec();setKind("wish")}
   const st=$("fetchStatus");
   if(!OCR){if(!recCands.length&&!$("photo").classList.contains("has")){recCands=[dataUrl];recSel=[0];applyPick();renderPicker()}st.textContent="사진을 넣었어요 · 캡처 글자 읽기는 폰 앱 · PC 홈페이지에서 돼요";return}
   st.innerHTML='<span class="spin"></span>캡처에서 글자 읽는 중…';
-  let r;try{r=await OCR.read({data:dataUrl})}catch(e){st.textContent="캡처의 글자를 읽지 못했어요 · 직접 적어 주세요";return}
+  let r;try{r=await ocrShot(dataUrl)}catch(e){st.textContent="캡처의 글자를 읽지 못했어요 · 직접 적어 주세요";return}
   const im=await new Promise(ok=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>ok(null);i.src=dataUrl});
   const S=readShot(r.words,r.w||(im&&im.naturalWidth)||1080,r.h||(im&&im.naturalHeight)||2400);
   /* 캡처 글자 안에 미리 넣어 둔 브랜드가 있으면 그걸 브랜드로 (한글만 적힌 캡처도 영문 · 공식몰을 알아요) */
@@ -1702,11 +1870,11 @@ async function fromShot(dataUrl){
     if(O.title&&nameBlank()){$("fName").value=O.title;$("fName").classList.add("flash");og.push("이름")}
     if(S.brand&&!$("fBrand").value){$("fBrand").value=S.brand;og.push("브랜드")}
     if(O.date){$("fDate").value=O.date;og.push("주문일")}
-    if(O.paid){$("fPrice").value=O.paid.toLocaleString("ko-KR");document.querySelectorAll("#cur button").forEach(b=>b.setAttribute("aria-pressed",b.textContent==="₩"));og.push("결제 금액")}
+    if(O.paid){$("fPrice").value=O.paid.toLocaleString("ko-KR");setCur("₩");og.push("결제 금액")}
     if(O.size&&!$("fSize").value.trim()){$("fSize").value=O.size;og.push("사이즈")}
     if(SRC&&!$("fShop").value.trim())$("fShop").value=SRC.name;
     {const add=[O.no?"주문번호 "+O.no:"",O.option?"옵션 "+O.option:"",SRC?SRC.name+"에서 주문":""].filter(Boolean).join(" · ");if(add&&!$("fMemo").value.includes(O.no||add))$("fMemo").value=($("fMemo").value?$("fMemo").value+"\n":"")+add}
-    window.__receipt=dataUrl;
+    window.__receipt=await keepShot(dataUrl);
     st.textContent=(og.length?"주문 내역에서 "+og.join(" · ")+" 읽었어요":"주문 내역 캡처예요 · 이름을 직접 적어 주세요")+" · 산 옷으로 저장하고 주문 캡처는 증거로 같이 보관해요";
     const q=(O.title||S.title||"").trim();if(q&&(S.brand||$("fBrand").value)&&window.ARCHIVE_WEB){window.__findOff={ko:S.brand||$("fBrand").value,en:(S.ens||[])[0]||"",ens:S.ens||[],name:q};st.textContent+=" · 공식몰 사진 · 사이즈표는 폰 아카이브를 열면 채워져요";return}
     if(q&&(S.brand||$("fBrand").value)){try{await toOfficial(q,null,{ko:S.brand||$("fBrand").value,en:(S.ens||[])[0]||"",ens:S.ens||[],name:q})}catch(e){}
@@ -1715,8 +1883,8 @@ async function fromShot(dataUrl){
   const got=[];
   if(S.brand&&!$("fBrand").value){$("fBrand").value=S.brand;got.push("브랜드")}
   if(S.title&&nameBlank()){$("fName").value=S.title;$("fName").classList.add("flash");got.push("이름")}
-  if(S.price&&!$("fPrice").value){$("fPrice").value=S.price.toLocaleString("ko-KR");document.querySelectorAll("#cur button").forEach(b=>b.setAttribute("aria-pressed",b.textContent==="₩"));got.push("가격")}
-  const shot=S.crop?await cropData(dataUrl,S.crop):dataUrl;
+  if(S.price&&!$("fPrice").value){$("fPrice").value=S.price.toLocaleString("ko-KR");setCur("₩");got.push("가격")}
+  const shot=S.crop?await cropData(dataUrl,S.crop):await keepShot(dataUrl,true);
   const head=got.length?"캡처에서 "+got.join(" · ")+" 읽었어요":"캡처에서 상품 이름을 못 찾았어요 · 직접 적어 주세요";
   if(S.brand&&S.name){const kno=(typeof BR!=="undefined")?BR.brands.find(x=>[x.name,...(x.aka||[])].some(n=>n&&brKey(n)===brKey(S.brand))):null;
     const en=/^[A-Za-z0-9 .&'’\-_]+$/.test(S.brand)?S.brand:(kno?[kno.name,...(kno.aka||[])].find(n=>/^[A-Za-z0-9 .&'’\-_]+$/.test(n||""))||"":"");
@@ -1731,7 +1899,7 @@ async function fromShot(dataUrl){
   srcPicker();
   if(!okOff&&shot&&NTP&&NTP.lens){const b=document.createElement("button");b.type="button";b.className="altgo";b.id="lensShotBtn";b.style.marginTop="8px";b.textContent="🔍 Google 렌즈로 공식몰 찾기";
     const tip=document.createElement("small");tip.className="sharegot";tip.textContent="렌즈 결과에서 공식몰을 누르고 공유 → 아카이브를 하면 이 기록에 공식몰 사진 · 재고 · 사이즈표가 채워져요";st.appendChild(b);st.appendChild(tip)}}
-window.archiveShot={read:readShot,from:fromShot,ens:(w,W,H)=>readShot(w,W,H).ens,detect:t=>{const a=detectSrc(t);return a?a.id:null}};
+window.archiveShot={read:readShot,from:fromShot,ocr:ocrShot,keep:keepShot,ens:(w,W,H)=>readShot(w,W,H).ens,detect:t=>{const a=detectSrc(t);return a?a.id:null},apps:()=>SRC_APPS.map(a=>[a.id,a.name])};
 /* ---------- 27) 사이즈표 자동 채우기: 상세 이미지 글자 읽기 · 신발은 옵션 사이즈로 나라별 표 ---------- */
 const SHOE_RE=/부츠|부트|boots?\b|shoes?\b|sneakers?|스니커|로퍼|loafer|구두|더비|derby|옥스퍼드|oxford|샌들|sandal|슬리퍼|뮬|워커|engineer|엔지니어|chukka|처커|モンキー|ブーツ|シューズ|vaudeville/i;
 /* 신발 사이즈 옵션(mm · cm · US) → 나라별 표. pairs: 쇼핑몰이 적어 둔 'US 8 : 260' 같은 브랜드 기준 */
@@ -1802,7 +1970,7 @@ const hasChart=it=>!!(it.chart&&it.chart.rows&&it.chart.rows.some(r=>r.slice(1).
 async function chartForItem(it,say,why,pre){say=say||(()=>{});why=why||[];pre=pre||{};const st=shopStore();const tried=new Set();it.__readOk=false;it.__readFail=false;
   /* 가방 · 액세서리처럼 사이즈 없는 종류는 사이즈표를 찾지 않아요 */
   if(sizelessCat(it)){it.__readOk=true;why.push("사이즈 없는 종류예요");return null}
-  const okUrl2=u=>/^https?:/.test(u||"")&&!noFetch(u)&&!((st.terms[originOf(u)]||{}).result==="ban");
+  const okUrl2=u=>/^https?:/.test(u||"")&&!noFetch(u)&&!((termsNow(originOf(u),st)||{}).result==="ban");
   const urls=(it.sellers||[]).slice().sort((a,b)=>(isOfficialSeller(it,b)?1:0)-(isOfficialSeller(it,a)?1:0)).map(x=>x.url).filter(okUrl2);
   /* 무신사 링크뿐이면: 등록된 공식몰에서 같은 상품 찾기 */
   const all=(it.sellers||[]).map(x=>x.url).filter(Boolean);if(!all.length)why.push("판매처 링크가 없어요");else if(!urls.length)why.push("판매처가 무신사처럼 앱이 읽을 수 없는 곳뿐이에요");
@@ -1836,6 +2004,7 @@ async function chartForItem(it,say,why,pre){say=say||(()=>{});why=why||[];pre=pr
   /* 주문 제작 상품인데 사이즈 옵션도 없으면(기장 맞춤 등) 사이즈표가 원래 없는 거라 문제로 안 남겨요 */
   if((it.sellers||[]).some(x=>x.mto)&&![...stockKeys].length)return null;
   if(!it.__readOk&&it.__readFail)return null;/* 페이지를 못 읽었으면(인터넷 · 잠깐 쉬기) 실패로 안 남기고 나중에 다시 */
+  it.__chartMiss=true;
   {const ls=(it.sellers||[]).map(x=>x.url).filter(u=>/^https?:/.test(u||""));const u=ls.find(x=>!noFetch(x))||ls[0]||"";let h="";try{h=new URL(u).hostname}catch(e){}
     devLog({k:"fail",host:h,url:u,msg:"사이즈표 못 가져옴"+(why.length?": "+why.join(" / "):"")+" · "+String(it.name||"").slice(0,30)})}
   return null}
@@ -1844,10 +2013,11 @@ window.archiveChartForItem=(it,w)=>chartForItem(it,null,w);
 function sizelessCat(it){const c=String(it.c||"");return /^(bag|bags|acc|accessory|accessories|jewelry|etc|goods|hat|cap)$/i.test(c)||/(가방|백팩|지갑|팔찌|반지|목걸이|귀걸이|키링|모자|캡|벨트|머플러|스카프|양말)/.test(typeof catLabel==="function"?String(catLabel(it.c,it.s)||""):"")}
 function chartDue(it){return !it.chartTried&&!hasChart(it)}
 async function fillChart(it,say,why,pre){const r=await chartForItem(it,say,why,pre);
-  const tried=it.__readOk||!it.__readFail;delete it.__readOk;delete it.__readFail;if(tried&&!it.chartTried){it.chartTried=true;it.upd=Date.now()}
-  if(!r)return false;it.chart=r.gen?r.chart:normChart(r.chart,it.c);it.chartSrc=r.official?"official":"";if(r.img&&!it.chartImg)it.chartImg=r.img;it.chartGen=!!r.gen;it.upd=Date.now();return r.how}
+  const tried=it.__readOk||!it.__readFail,miss=it.__chartMiss;delete it.__readOk;delete it.__readFail;delete it.__chartMiss;if(tried&&!it.chartTried){it.chartTried=true;it.upd=Date.now()}
+  if(!r){if(miss&&!it.chartFail){it.chartFail=true;it.upd=Date.now()}return false}
+  delete it.chartFail;it.chart=r.gen?r.chart:normChart(r.chart,it.c);it.chartSrc=r.official?"official":"";if(r.img&&!it.chartImg)it.chartImg=r.img;it.chartGen=!!r.gen;it.upd=Date.now();return r.how}
 if(typeof chartHTML==="function"){const _ch=chartHTML;chartHTML=function(it){let h=_ch(it);const need=!hasChart(it)||it.chartGen||isGenChart(it.chart);
-  const shot=hasChart(it)||!it.chartTried?"":shotBtnHTML();/* 📷는 자동으로 못 가져왔을 때만 */
+  const shot=hasChart(it)||!it.chartFail?"":shotBtnHTML();/* 📷는 자동 찾기가 실제로 실패한 뒤에만 */
   if(!need)return h.replace(/<\/div>$/,`<button type="button" class="altshop" id="dtChart" style="margin-top:8px">📏 사이즈표 다시 가져오기</button>${shot}<p class="note" id="dtChartSt" hidden></p></div>`);const btn=`<button type="button" class="altgo" id="dtChart" style="margin-top:8px">📏 사이즈표 ${hasChart(it)?"실측으로 다시 ":""}가져오기</button>${shot}<p class="note" id="dtChartSt" hidden></p>`;
   if(!h)return `<div class="dsec"><h3>사이즈표</h3>${btn}</div>`;return h.replace(/<\/div>$/,btn+"</div>")};window.chartHTML=chartHTML}
 document.addEventListener("click",async e=>{const b=e.target.closest("#dtChart");if(!b)return;const it=ITEMS.find(x=>x.id===dtId);if(!it)return;
@@ -1866,24 +2036,27 @@ function chartWait(){try{const w=JSON.parse(localStorage.getItem(CHARTWAIT_K)||"
 function chartWaitEnd(){try{localStorage.removeItem(CHARTWAIT_K)}catch(e){}}
 document.addEventListener("click",e=>{const b=e.target.closest("#dtChartShot");if(!b)return;e.preventDefault();const it=ITEMS.find(x=>x.id===dtId);if(!it)return;const u=chartPageUrl(it);
   if(NATIVE&&u){try{localStorage.setItem(CHARTWAIT_K,JSON.stringify({id:it.id,until:Date.now()+CHARTWAIT_MS}))}catch(_){}window.open(u,"_system");
-    toast("사이즈표 부분을 캡처해서 공유 → 아카이브를 눌러 주세요 · 이 옷에 사이즈표만 들어가요",6000);return}
+    toast("사이즈표 부분을 캡처해서 공유 → 아카이브를 눌러 주세요 · 이 옷의 사이즈표로 들어가요",6000);return}
   const f=$("dtChartFile");if(f)f.click()});
-/* 공유로 들어온 사진: 사이즈표를 기다리는 옷이 있으면 그 옷 사이즈표로 (새 옷 만들지 않음 · 사진 저장 안 함) */
+/* 공유로 들어온 사진: 사이즈표를 기다리는 옷이 있으면 그 옷 사이즈표로 (새 옷 만들지 않음 · 표를 못 읽어도 사진은 저장) */
 async function chartFromSharedShot(dataUrl){const w=chartWait();if(!w)return false;const it=ITEMS.find(x=>x.id===w.id);if(!it)return false;
   try{openDetail(it.id)}catch(e){}await new Promise(r=>setTimeout(r,250));const st=$("dtChartSt");if(st){st.hidden=false;st.innerHTML='<span class="spin"></span>공유한 캡처에서 사이즈표 읽는 중…'}
   let res=null;try{res=await chartFromShot(dataUrl)}catch(e){}
-  if(res&&res.chart){chartWaitEnd();it.chart=normChart(res.chart,it.c);it.chartGen=false;it.chartSrc="shot";it.upd=Date.now();dtSave(it,`캡처에서 사이즈표를 읽었어요 · ${it.chart.cols.join(" · ")}`);return true}
-  if(st)st.textContent="캡처에서 사이즈표 모양을 못 읽었어요 · 표 부분(사이즈 · 숫자 · 기호 설명)만 보이게 다시 캡처해서 공유해 주세요";else toast("캡처에서 사이즈표 모양을 못 읽었어요 · 표 부분만 다시 캡처해서 공유해 주세요",6000);
-  try{devLog({k:"fail",host:"공유 캡처 사이즈표",msg:((res&&res.r&&res.r.text)||"").slice(0,120)})}catch(_){}return true}
+  const chart=res&&res.chart;
+  /* 한 장을 이미 저장했으면, 그다음 사진은 사이즈표로 보일 때만 이 옷에 넣어요 (다른 옷 캡처가 덮어쓰지 않게) */
+  if(!chart&&w.saved&&!(res&&res.labs)){if(st)st.hidden=true;return false}
+  if(chart)chartWaitEnd();else try{localStorage.setItem(CHARTWAIT_K,JSON.stringify({...w,saved:true}))}catch(e){}
+  await putShot(it,dataUrl,chart);
+  if(!chart)try{devLog({k:"fail",host:"공유 캡처 사이즈표",msg:((res&&res.r&&res.r.text)||"").slice(0,120)})}catch(_){}return true}
 window.archiveChartShared=chartFromSharedShot;
-/* 📷 캡처로 사이즈표 넣기: 캡처는 글자만 읽고 버려요(사진 저장 안 함) · 표만 다른 옷과 같은 모양으로 저장 */
+/* 📷 갤러리에서 고른 캡처: 사진은 그 옷의 사이즈표 사진으로 저장 · 표를 읽었으면 다른 옷과 같은 모양의 표로도 */
 document.addEventListener("change",async e=>{if(e.target.id!=="dtChartFile")return;const f=e.target.files&&e.target.files[0];e.target.value="";if(!f)return;
-  const it=ITEMS.find(x=>x.id===dtId);if(!it)return;if(!OCR){toast("캡처 글자 읽기는 폰 앱 · PC 홈페이지에서 돼요");return}
+  const it=ITEMS.find(x=>x.id===dtId);if(!it)return;
   const st=$("dtChartSt");if(st){st.hidden=false;st.innerHTML='<span class="spin"></span>캡처에서 사이즈표 읽는 중…'}
-  let res=null;try{const d=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(f)});res=await chartFromShot(d)}catch(err){}
-  if(res&&res.chart){it.chart=normChart(res.chart,it.c);it.chartGen=false;it.chartSrc="shot";it.upd=Date.now();dtSave(it,`캡처에서 사이즈표를 읽었어요 · ${it.chart.cols.join(" · ")}`);return}
-  if(st)st.textContent="캡처에서 사이즈표 모양을 못 읽었어요 · 표 부분(사이즈 · 숫자 · 기호 설명)만 보이게 다시 캡처해 주세요";
-  try{devLog({k:"fail",host:"캡처 사이즈표",msg:((res&&res.r&&res.r.text)||"").slice(0,120)})}catch(_){}});
+  let d="",res=null;try{d=await blobToDataURL(await shrink(f,2600,true))}catch(err){if(st)st.textContent="사진을 열지 못했어요 · 다른 사진으로 해 주세요";return}
+  try{res=await chartFromShot(d)}catch(err){}
+  await putShot(it,d,res&&res.chart);
+  if(!(res&&res.chart))try{devLog({k:"fail",host:"캡처 사이즈표",msg:((res&&res.r&&res.r.text)||"").slice(0,120)})}catch(_){}});
 /* 설정: 사이즈표 없는 옷 한꺼번에 채우기 */
 function chartAllRow(){const g=$("gdAgain");if(!g||$("chartAll"))return;const r=document.createElement("button");r.type="button";r.className="row";r.id="chartAll";
   r.innerHTML='<span class="lb">사이즈표 없는 옷 채우기<small>이미 저장한 옷도 쇼핑몰 · 상세 이미지에서 사이즈표를 찾아 채워요</small></span><span class="val"></span>';g.after(r)}
@@ -1935,7 +2108,7 @@ function ocrBtn(){const acts=document.querySelector(".szt-acts");if(!acts||$("oc
   const b=document.createElement("button");b.type="button";b.id="ocrBtn";b.textContent="📷 사진 글자로 표 채우기";acts.appendChild(b);
   const s=document.createElement("p");s.id="ocrSt";s.className="note";s.hidden=true;s.style.margin="8px 0 0";acts.after(s);
   b.onclick=()=>{if(recChartImg){ocrChart(recChartImg);return}const inp=document.createElement("input");inp.type="file";inp.accept="image/*";
-    inp.onchange=async()=>{const f0=inp.files&&inp.files[0];if(!f0)return;let f=f0;try{if(typeof shrink==="function")f=await shrink(f0,2000)}catch(e){}
+    inp.onchange=async()=>{const f0=inp.files&&inp.files[0];if(!f0)return;let f=f0;try{if(typeof shrink==="function")f=await shrink(f0,2000,true)}catch(e){}
       const fr=new FileReader();fr.onload=()=>{recChartImg=fr.result;renderChart();ocrChart(recChartImg)};fr.readAsDataURL(f)};inp.click()}}
 /* 사진 저장 버튼이 글자 읽기까지 해요 (따로 버튼 없음) */
 {const acts=document.querySelector(".szt-acts");if(acts&&!$("ocrSt")){const p=document.createElement("p");p.id="ocrSt";p.className="note";p.hidden=true;p.style.margin="8px 0 0";acts.after(p)}}
@@ -2044,7 +2217,7 @@ async function seedOfficial(b){const e=seedFind(b);if(!e||!e.url)return "";const
       const t=(meta(d,"og:site_name","og:title")+" "+(d.title||"")+" "+((d.querySelector('meta[name="description"]')||{}).content||"")).toLowerCase().replace(/[^a-z0-9가-힣]/g,"");
       good=[e.en,e.ko,...(e.aka||[])].filter(Boolean).some(n=>{const k=String(n).toLowerCase().replace(/[^a-z0-9가-힣]/g,"");return k.length>=2&&t.includes(k)})}catch(x){good=null}
     if(good===null)return o; /* 잠깐 안 열리면 이번엔 후보로만 */
-    ok[o]=good;try{localStorage.setItem("archive-seedok",JSON.stringify(ok))}catch(x){}if(!good){devLog({k:"warn",host:new URL(o).hostname,msg:"브랜드 목록 주소가 맞지 않음 · "+(e.en||e.ko)});return ""}}
+    try{ok=JSON.parse(localStorage.getItem("archive-seedok")||"{}")}catch(x){}ok[o]=good;try{localStorage.setItem("archive-seedok",JSON.stringify(ok))}catch(x){}if(!good){devLog({k:"warn",host:new URL(o).hostname,msg:"브랜드 목록 주소가 맞지 않음 · "+(e.en||e.ko)});return ""}}
   OFF_EV[o]="미리 넣어 둔 브랜드 목록 · 첫 화면 확인";rememberOfficial({ko:b.ko||e.ko,en:b.en||e.en},o,false);return o}
 window.archiveSeed={seedFind,seedBrandIn,seedOfficial};
 async function guessOfficial(b,strict){if(!b.en)return "";const slug=b.en.toLowerCase().replace(/&/g,"and").replace(/[^a-z0-9]/g,"");if(slug.length<(strict?5:3))return "";
@@ -2087,7 +2260,7 @@ async function toOfficial(raw,nm,preset){const st=$("fetchStatus");const b=prese
   let typed=false;if(!o){o=await askOfficialUrl(b);typed=!!o}
   if(!o||noFetch(o)){st.textContent=`링크와 이름만 넣었어요 · ${b.ko||b.en} 공식몰을 못 찾았어요 · 사진은 캡처해서 추가해 주세요`;return}
   const _fromBR=officialFromBR(b)===o;const _conf=typed||officialFromBR(b,true)===o;if(!_fromBR||typed)rememberOfficial(b,o,!typed);const OFFW=_conf?"공식몰":"공식몰 후보";
-  st.innerHTML=`<span class="spin"></span>${escH(b.ko||b.en)} 공식몰 약관 확인 중…`;let t=shopStore().terms[o];if(!t){try{t=await checkTerms(o)}catch(e){}}
+  st.innerHTML=`<span class="spin"></span>${escH(b.ko||b.en)} 공식몰 약관 확인 중…`;const t=await termsOf(o);
   if(t&&t.result==="ban"){st.textContent=`${b.ko||b.en} 공식몰은 약관에서 자동 수집을 금지해서 가져오지 않았어요 · 링크와 이름만 저장했어요`;return}
   st.innerHTML=`<span class="spin"></span>${escH(b.ko||b.en)} 공식몰에서 같은 상품 찾는 중…`;
   const base=String(b.name||"").replace(/\[.*?\]|\(.*?\)/g," ").replace(/\s+/g," ").trim();const tk=toks(base).filter(w=>!toks(b.ko||"").includes(w));
@@ -2106,7 +2279,7 @@ async function findOfficialUrl(b){if(!b.ko&&!b.en)return null;
   const base=String(b.name||"").replace(/\[.*?\]|\(.*?\)/g," ").replace(/\s+/g," ").trim();const tk=toks(base).filter(w=>!toks(b.ko||"").includes(w));
   const qs=[...new Set([shortQuery(b.name,b.ko)||normN(b.name),base,tk.slice(0,2).join(" "),tk.join("")].filter(x=>x&&x.length>=2))];
   const tryHome=async o=>{if(!o||noFetch(o)||tried.has(o))return null;tried.add(o);
-    let t=shopStore().terms[o];if(!t){try{t=await checkTerms(o)}catch(e){}}if(t&&t.result==="ban")return null;
+    const t=await termsOf(o);if(t&&t.result==="ban")return null;
     let best=null;for(const q of qs){let list=[];try{list=await searchShop(o,q)}catch(e){}for(const c of list){const sc=Math.max(simName(b.name,c.name),simName(q,c.name));if(sc>=0.45&&(!best||sc>best.score))best={...c,score:sc}}if(best)break}
     return best?{url:best.url,conf:officialFromBR(b,true)===o,home:o}:null};
   const steps=[()=>officialFromBR(b),()=>seedOfficial(b),()=>guessOfficial(b),...(b.ens||[]).filter(en=>en&&brKey(en)!==brKey(b.en||"")).map(en=>async()=>officialFromBR({en})||await guessOfficial({en,ko:b.ko},true))];
@@ -2124,7 +2297,7 @@ function offPickUrl(o,name,brand){let host=o;try{host=new URL(o).hostname.replac
   return "https://www.google.com/search?q="+encodeURIComponent("site:"+host+" "+q)}
 function offPickBtn(o,name,brand){const host=(()=>{try{return new URL(o).hostname.replace(/^www\./,"")}catch(e){return o}})();
   return `<button type="button" class="altgo offpick" data-offpick="${escH(offPickUrl(o,name,brand))}" style="margin-top:8px">🔎 ${escH(host)}에서 직접 고르기</button><br><small>상품을 열고 <b>공유 → 아카이브</b>를 누르면 이 기록에 공식몰 사진 · 가격 · 재고 · 사이즈표가 채워져요</small>`}
-document.addEventListener("click",e=>{const b=e.target.closest("[data-offpick]");if(!b)return;e.preventDefault();const id=b.dataset.pickid;if(id)window.__pickFor={id,at:Date.now()};window.open(b.dataset.offpick,"_blank","noopener")});
+document.addEventListener("click",e=>{const b=e.target.closest("[data-offpick]");if(!b)return;e.preventDefault();const id=b.dataset.pickid;if(id)window.__pickFor={id,at:Date.now()};window.open(safeHref(b.dataset.offpick),"_blank","noopener")});
 /* 무신사 링크만 붙여넣었을 때: 브랜드 · 이름을 적으면 공식몰에서 찾기 */
 function askOfficial(){const st=$("fetchStatus");
   const _sn=noFetchShop(($("fLink")||{}).value||"")||(recSellers.map(x=>noFetchShop(x.url)).filter(Boolean).pop())||"이 쇼핑몰";st.innerHTML=`<b>${_sn}가 링크만 보내서 상품 이름을 몰라요.</b><br>이 화면 그대로 두고 ${_sn}에서 상품 화면을 <b>캡처 → 공유 → 아카이브</b>하면 이 기록에 합쳐서 공식몰을 찾아요.<br><small>브랜드와 이름을 직접 적고 아래 버튼을 눌러도 돼요.</small><br><button type="button" class="altgo" id="offGo" style="margin-top:8px">🔎 공식몰에서 찾기</button>`;
@@ -2355,7 +2528,7 @@ document.addEventListener("click",async e=>{const b=e.target.closest("#dtOdd");i
 async function shareOut(txt){try{if(NTP&&NTP.shareText){await NTP.shareText({text:txt});return}}catch(e){}
   try{await navigator.clipboard.writeText(txt)}catch(e){const t=document.createElement("textarea");t.value=txt;document.body.appendChild(t);t.select();try{document.execCommand("copy")}catch(_){}t.remove()}toast("복사했어요 · Claude 채팅에 붙여넣어 주세요")}
 /* 가격 화폐(₩ ¥ $)를 바꾸면 금액도 그날 환율로 바꿔요 (공개 환율 · 하루 한 번 받아 저장) */
-const CUR_CODE={"₩":"KRW","¥":"JPY","$":"USD"},FX_FALLBACK={KRW:1,JPY:0.107,USD:0.00071,EUR:0.00062,GBP:0.00053,SGD:0.00092,CNY:0.0051,HKD:0.0055,TWD:0.023,AUD:0.0011,CAD:0.00099};
+const CUR_CODE={"₩":"KRW","¥":"JPY","$":"USD","€":"EUR","£":"GBP"},FX_FALLBACK={KRW:1,JPY:0.107,USD:0.00071,EUR:0.00062,GBP:0.00053,SGD:0.00092,CNY:0.0051,HKD:0.0055,TWD:0.023,AUD:0.0011,CAD:0.00099};
 async function fxRates(){try{const c=JSON.parse(localStorage.getItem("archive-fx")||"null");if(c&&Date.now()-c.at<12*3600*1000)return c}catch(e){}
   try{const j=JSON.parse(await getText("https://api.frankfurter.app/latest?from=KRW"));if(j&&j.rates&&j.rates.USD&&j.rates.JPY){const c={at:Date.now(),date:j.date,r:{KRW:1,...j.rates}};try{localStorage.setItem("archive-fx",JSON.stringify(c))}catch(e){}return c}}catch(e){}
   return {at:0,date:"",r:FX_FALLBACK,rough:true}}
@@ -2364,12 +2537,14 @@ document.addEventListener("click",async e=>{if(!e.target.closest("#dtCur"))retur
   const m=String(it.price).match(/^\s*([₩¥$])\s*([\d,.]+)/);if(!m)return;const order=["₩","¥","$"];const from=m[1],to=order[(order.indexOf(from)+1)%3];
   const v=parseFloat(m[2].replace(/,/g,""));if(!v)return;const fx=await fxRates();const n=window.archiveFx.conv(v,CUR_CODE[from],CUR_CODE[to],fx.r);
   it.price=to+n.toLocaleString("ko-KR");it.upd=Date.now();if(typeof dtSave==="function")dtSave(it,`${from}${m[2]} → ${it.price} · ${fx.rough?"대략 환율":"환율 "+fx.date}`)});
-window.archiveFx={rates:fxRates,conv:(v,from,to,r)=>{const k=v/r[from]*r[to];return to==="KRW"?Math.round(k/100)*100:Math.round(k)}};
+/* 인터넷에 묻지 않고, 저장해 둔 환율(없으면 대략 환율)로 ₩ 금액을 그 통화로 */
+function inCur(won,c){if(!won||!c||c==="₩")return won||0;let r=FX_FALLBACK;try{const k=JSON.parse(localStorage.getItem("archive-fx")||"null");if(k&&k.r)r=k.r}catch(e){}const k=r[CUR_CODE[c]||c];return k?Math.round(won*k*100)/100:won}
+window.archiveFx={rates:fxRates,inCur,conv:(v,from,to,r)=>{const k=v/r[from]*r[to];return to==="KRW"?Math.round(k/100)*100:Math.round(k)}};
 {let prev="₩";const seg=$("cur");if(seg){
   seg.addEventListener("pointerdown",()=>{const p=seg.querySelector('button[aria-pressed="true"]');prev=p?p.textContent:"₩"},true);
   seg.addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;const to=b.textContent,from=prev;prev=to;if(from===to)return;
-    const inp=$("fPrice");const v=+String(inp.value||"").replace(/[^\d]/g,"");if(!v)return;
-    const fx=await fxRates();const n=window.archiveFx.conv(v,CUR_CODE[from],CUR_CODE[to],fx.r);inp.value=n.toLocaleString("ko-KR");inp.classList.add("flash");setTimeout(()=>inp.classList.remove("flash"),900);
+    const inp=$("fPrice");const v=priceNum(inp.value);if(!v)return;
+    const fx=await fxRates(),a=CUR_CODE[from]||from,z=CUR_CODE[to]||to;if(!fx.r[a]||!fx.r[z])return;const n=window.archiveFx.conv(v,a,z,fx.r);inp.value=n.toLocaleString("ko-KR");inp.classList.add("flash");setTimeout(()=>inp.classList.remove("flash"),900);
     toast(`${from}${v.toLocaleString("ko-KR")} → ${to}${n.toLocaleString("ko-KR")} · ${fx.rough?"대략 환율(인터넷 연결 확인)":"환율 "+fx.date}`)})}}
 /* 문제 보내기: 못 읽은 사이트와 이유만 모아 복사 (개인 기록 · 사진 · 계정 정보 없음) */
 /* ---------- 문제 있는 옷: 카드 오른쪽 위 주황 점 (누르면 이유) · 문제가 풀리면 저절로 사라져요 ---------- */
@@ -2383,7 +2558,7 @@ function problemsOf(it){const w=[];if(!it)return w;const ss=(it.sellers||[]).fil
   if(ss.some(x=>Object.keys(x.stock||{}).some(k=>!szOk(k))))w.push("사이즈 이름이 이상해요");
   return w}
 window.archiveProblems=problemsOf;
-const shortStuck=it=>(it.sellers||[]).filter(x=>{try{return SHORT.test(new URL(x.url).hostname)||/google\.[a-z.]+\/share\.google/.test(x.url)}catch(e){return false}});
+const shortStuck=it=>(it.sellers||[]).filter(x=>{try{return /^https?:/i.test(x.url||"")&&SHORT.test(new URL(x.url).hostname)||/google\.[a-z.]+\/share\.google/.test(x.url)}catch(e){return false}});
 window.archiveShortFixHTML=it=>{const l=shortStuck(it);if(!l.length)return "";const u=l[0].url;
   return `<div class="shortfix" data-sfid="${escH(String(it.id))}" data-sfurl="${escH(u)}"><p><b>공유 링크라 앱이 읽지 못해요.</b><br>브라우저로 열고, 열린 쇼핑몰 페이지 주소를 복사해서 아래에 붙여넣어 주세요.</p><button type="button" data-sfopen>🌐 브라우저로 열기</button><div class="sfrow"><input type="url" inputmode="url" placeholder="쇼핑몰 주소 붙여넣기" aria-label="쇼핑몰 주소" data-sfin><button type="button" data-sfgo>바꾸기</button></div></div>`};
 document.addEventListener("click",e=>{const b=e.target.closest("[data-sfopen2]");if(b){e.preventDefault();window.open(b.dataset.sfopen2,"_system")}});
@@ -2455,7 +2630,7 @@ async function photoDiag(){const dev=NATIVE?"폰":window.ARCHIVE_WEB?"PC 홈페�
   if(G.on){try{const f=await findBackup(true);let refs=0,fill=0;
       if(f){const R=await (await drive(`drive/v3/files/${f.id}?alt=media`,{},true)).json();const rm=new Map((R.items||[]).map(x=>[x.id,x]));
         for(const x of (R.items||[]))if(x.photo)refs++;
-        for(const it of ITEMS){const r=rm.get(it.id);if(r&&r.photo&&(!it.photo||String(it.photo).startsWith("idb:"))&&it.photo!==r.photo){it.photo=r.photo;fill++}}}
+        for(const it of ITEMS){const r=rm.get(it.id);if(r&&r.photo&&(!it.photo&&!(it.fu&&it.fu.photo)||String(it.photo||"").startsWith("idb:"))&&it.photo!==r.photo){it.photo=r.photo;fill++}}}
       const remote=await listPhotos(true);const pr=await resolvePhotos(remote,true);if(pr.got||fill||pr.fixed)await persistAll();if(typeof renderPins==="function")renderPins();
       extra=`드라이브 기록 속 사진 ${refs} · 드라이브 사진 파일 ${remote.size} · 번호 채움 ${fill} · 받음 ${pr.got} · 못 받음 ${pr.miss}`}catch(e){extra="진단 실패: "+String(e&&e.message||e).slice(0,80)}}
   const a=photoStats();devLog({k:(a.idb>0||/못 받음 [1-9]/.test(extra))?"warn":"ok",host:"사진 진단",msg:`${dev} · 기록 ${ITEMS.length} · 사진(전) 파일 ${b.data}/번호 ${b.idb}/주소 ${b.http}/없음 ${b.none} → (후) ${a.data}/${a.idb}/${a.http}/${a.none} · ${extra}`})}
@@ -2466,7 +2641,8 @@ async function sendIssues(){try{await photoDiag()}catch(e){}const fresh=issueEnt
   try{toast("문제함에 보내는 중…");
     const q=encodeURIComponent(`name='${ISSUE_FILE}' and trashed=false`);const r=await drive(`drive/v3/files?spaces=drive&q=${q}&fields=files(id,description)&orderBy=modifiedTime desc`,{},true);const f0=((await r.json()).files||[])[0];
     let box={app:"archive-issues",v:1,issues:[]},fid=f0&&f0.id;
-    if(fid){try{const t=await (await drive(`drive/v3/files/${fid}?alt=media`,{raw:true},true)).text();const j=JSON.parse(t||"{}");if(j&&Array.isArray(j.issues))box=j}catch(e){}}
+    /* 문제함을 다 받지 못했으면 여기서 멈춰요 (모르는 채로 저장하면 예전 문제와 메모가 지워져요) */
+    if(fid){const t=String(await (await drive(`drive/v3/files/${fid}?alt=media`,{raw:true},true)).text()||"").trim();let j=null;try{j=t&&t!=="{}"?JSON.parse(t):box}catch(e){}if(!j||!Array.isArray(j.issues))throw new Error("문제함을 다 받지 못했어요");box=j}
     const fixedAt=Date.parse(((f0&&f0.description)||"").match(/fixedAt=(\S+)/)?.[1]||"")||0;
     const map=new Map(box.issues.map(x=>[x.key,x]));
     /* Claude가 고친 목록(GitHub docs/fixed.json)을 읽어 고침 표시 */
@@ -2492,7 +2668,7 @@ window.archiveIssues={issueKey,issueEntries,devLog};window.archiveSync={mergeRem
 try{if(!localStorage.getItem("archive-photofix1")){G.syncMod="";saveG();localStorage.setItem("archive-photofix1","1")}}catch(e){}
 /* 캡처로 넣은 'OO (검색)': 그 앱에서 검색 화면을 열고, 사용자가 상품을 골라 공유하면 진짜 링크로 바뀌어요 */
 document.addEventListener("click",e=>{const b=e.target.closest("[data-linkfix]");if(!b)return;e.preventDefault();const s=recSellers[+b.dataset.linkfix];if(!s)return;
-  const nm=s.shop.replace(/\s*\(검색\)$/,"");window.open(s.url,"_blank","noopener");toast(`${nm}에서 상품을 열고 공유 → 아카이브를 누르면 이 자리에 들어가요`)});
+  const nm=s.shop.replace(/\s*\(검색\)$/,"");window.open(safeHref(s.url),"_blank","noopener");toast(`${nm}에서 상품을 열고 공유 → 아카이브를 누르면 이 자리에 들어가요`)});
 /* 바깥 링크: 앱이 깔려 있으면 앱으로 (무신사 · 29CM 등), 없으면 브라우저 */
 if(NTP&&NTP.openLink){const ext=u=>/^https?:\/\//i.test(u||"")&&!u.startsWith(location.origin);
   /* 웹 주소를 앱이 '지원 링크'로 안 받는 쇼핑앱은 앱을 직접 지정해서 열어요 (확인된 패키지만) */
@@ -2501,7 +2677,7 @@ if(NTP&&NTP.openLink){const ext=u=>/^https?:\/\//i.test(u||"")&&!u.startsWith(lo
   const go=u=>NTP.openLink({url:u,pkg:pkgOf(u)}).catch(()=>{});
   document.addEventListener("click",e=>{const a=e.target.closest("a[href]");if(!a||e.defaultPrevented)return;const u=a.href;if(!ext(u))return;e.preventDefault();go(u)},false);
   const _wo=window.open.bind(window);window.open=function(u,t,f){if(ext(String(u||""))){go(String(u));return null}return _wo(u,t,f)}}setTimeout(renderNeed,1500);
-if(typeof saveBR==="function"){const _sb=saveBR;saveBR=function(){const r=_sb.apply(this,arguments);renderNeed();return r};window.saveBR=saveBR}
+if(typeof saveBR==="function"){const _sb=saveBR;saveBR=function(){try{stampBR()}catch(e){}const r=_sb.apply(this,arguments);renderNeed();return r};window.saveBR=saveBR}
 function brEn(x){const all=[x.name,...(x.aka||[])].filter(Boolean);return all.find(n=>/^[A-Za-z0-9 .&'’\-]+$/.test(n))||""}
 async function findBrandOfficial(x){const en=brEn(x);if(!en)return "";const o=await guessOfficial({en,ko:x.name});if(o&&!noFetch(o)){const y=rememberOfficial({ko:x.name,en},o,true);if(y)await verifyCand(y,o);return o}return ""}
 document.addEventListener("click",async e=>{

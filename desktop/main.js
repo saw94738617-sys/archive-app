@@ -38,7 +38,9 @@ function createMain() {
   win.once("ready-to-show", () => win.show());
   /* 바깥 링크는 브라우저로 */
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/i.test(url)) shell.openExternal(url); return { action: "deny" }; });
-  win.webContents.on("will-navigate", (e, url) => { if (!url.startsWith("file:")) { e.preventDefault(); if (/^https?:/i.test(url)) shell.openExternal(url); } });
+  /* 앱 화면은 그대로 두고, 바깥 링크만 브라우저로 (창에 파일을 떨어뜨려도 화면이 바뀌지 않게) */
+  const page = u => String(u || "").split(/[?#]/)[0];
+  win.webContents.on("will-navigate", (e, url) => { if (page(url) === page(win.webContents.getURL())) return; e.preventDefault(); if (/^https?:/i.test(url)) shell.openExternal(url); });
   /* 마우스 뒤로 버튼 → 아카이브 안에서 한 단계 뒤로 */
   win.on("app-command", (_e, cmd) => { if (cmd === "browser-backward") win.webContents.executeJavaScript("history.back()").catch(() => {}); });
   /* 닫기 = 작업 표시줄로 숨기기 */
@@ -123,8 +125,25 @@ ipcMain.on("quick-done", (_e, r) => {
 });
 
 /* ---------- 쇼핑몰 읽기 (폰의 CapacitorHttp 대신) ---------- */
+/* 짧은 링크: 따라가지 않고 '어디로 넘어가는지'만 알려줘요 (앱이 읽지 않기로 한 큰 쇼핑몰까지 들어가지 않게) */
+function firstHop(o) {
+  return new Promise((ok, no) => {
+    const rq = net.request({ url: o.url, method: o.method || "GET", redirect: "manual" });
+    for (const k of Object.keys(o.headers || {})) rq.setHeader(k, String(o.headers[k]));
+    const tm = setTimeout(() => { no(new Error("시간이 너무 오래 걸려요")); rq.abort(); }, Math.max(8000, o.readTimeout || 20000));
+    const done = v => { clearTimeout(tm); ok(v); };
+    rq.on("redirect", (status, _method, to) => done({ status, headers: { Location: to }, data: "", url: o.url }));
+    rq.on("response", r => {
+      const parts = []; r.on("data", c => parts.push(c)); r.on("error", no);
+      r.on("end", () => { const h = {}; for (const k of Object.keys(r.headers || {})) h[k] = [].concat(r.headers[k]).join(", "); done({ status: r.statusCode, headers: h, data: Buffer.concat(parts).toString("utf8"), url: o.url }); });
+    });
+    rq.on("error", e => { clearTimeout(tm); no(e); });
+    rq.end();
+  });
+}
 ipcMain.handle("http", async (_e, o) => {
   if (!/^https?:\/\//i.test(String(o && o.url || ""))) throw new Error("http · https 주소만 열 수 있어요");
+  if (o.disableRedirects) return firstHop(o);
   const ctrl = new AbortController(); const tm = setTimeout(() => ctrl.abort(), Math.max(8000, (o.readTimeout || 20000)));
   try {
     const init = { method: o.method || "GET", headers: o.headers || {}, signal: ctrl.signal, redirect: "follow" };

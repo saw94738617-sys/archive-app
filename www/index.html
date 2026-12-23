@@ -1257,7 +1257,7 @@ const CATS=[
 ];
 const chev='<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l4 4 4-4"/></svg>';
 const escC=v=>String(v).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-function buildTree(){const K=[["arc","아카이브","ARCHIVE"],["wish","위시리스트","WISHLIST"]];$("catTree").innerHTML=K.map(([kd,kn,kk])=>`<div class="ki" data-kind="${kd}"><div class="krow"><button class="mi kmi" type="button" data-kind="${kd}" data-c="all" data-k="${kk}">${kn} <span>0</span></button><button class="tog" type="button" aria-expanded="true" aria-label="${kn} 펼치기">${chev}</button></div><div class="kbody">${CATS.map(c=>`<div class="ci" data-key="${kd}:${c.id}"><div class="crow"><button class="mi" type="button" data-kind="${kd}" data-c="${c.id}" data-k="${c.k}">${escC(c.name)} <span>0</span></button><button class="tog" type="button" aria-expanded="false" aria-label="${escC(c.name)} 세부 카테고리 펼치기">${chev}</button></div><div class="subs" hidden>${c.subs.map(([sid,sn])=>`<button class="mi sub" type="button" data-kind="${kd}" data-c="${c.id}" data-s="${sid}" data-k="${c.k}">${sn} <span>0</span></button>`).join("")}</div></div>`).join("")}</div></div>`).join("")}
+function buildTree(){const K=[["arc","아카이브","ARCHIVE"],["wish","위시리스트","WISHLIST"]];$("catTree").innerHTML=K.map(([kd,kn,kk])=>`<div class="ki" data-kind="${kd}"><div class="krow"><button class="mi kmi" type="button" data-kind="${kd}" data-c="all" data-k="${kk}">${kn} <span>0</span></button><button class="tog" type="button" aria-expanded="true" aria-label="${kn} 펼치기">${chev}</button></div><div class="kbody">${CATS.map(c=>`<div class="ci" data-key="${kd}:${escC(c.id)}"><div class="crow"><button class="mi" type="button" data-kind="${kd}" data-c="${escC(c.id)}" data-k="${escC(c.k)}">${escC(c.name)} <span>0</span></button><button class="tog" type="button" aria-expanded="false" aria-label="${escC(c.name)} 세부 카테고리 펼치기">${chev}</button></div><div class="subs" hidden>${c.subs.map(([sid,sn])=>`<button class="mi sub" type="button" data-kind="${kd}" data-c="${escC(c.id)}" data-s="${escC(sid)}" data-k="${escC(c.k)}">${escC(sn)} <span>0</span></button>`).join("")}</div></div>`).join("")}</div></div>`).join("")}
 buildTree();
 function pinMatch(p,c,s,kind){
   if(p.dataset.c==="add")return true;
@@ -1305,7 +1305,8 @@ function safeHref(u){u=String(u||"").trim();return /^https?:\/\//i.test(u)?u:"#"
 function toast(t,ms){const el=$("toast");el.textContent=t;el.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>el.hidden=true,ms||2400)}
 function today(){const d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,10)}
 let editingId=null,recPhotoCleared=false;
-function openRec(){editingId=null;recPhotoCleared=false;window.__pickOrig=null;window.__receipt=null;window.__findOff=null;window.__shotPhoto=null;window.__chartTried=false;
+function openRec(){editingId=null;recPhotoCleared=false;window.__pickOrig=null;window.__receipt=null;window.__findOff=null;window.__shotPhoto=null;window.__chartTried=window.__chartFail=false;
+  if(window.__curWas){setCur(window.__curWas);window.__curWas=""}
   $("recForm").reset();recCat="";recPhotoUrl="";catTried="";$("recErr").textContent="";
   document.querySelectorAll("#cats button").forEach(b=>b.setAttribute("aria-pressed","false"));$("subcats").hidden=true;$("subcats").innerHTML="";recSub="";
   const p=$("photo");p.classList.remove("has");p.querySelectorAll("img,.chg").forEach(x=>x.remove());if(typeof renderXPhotos==="function"){recExtra=[];recCands=[];recSel=[];renderXPhotos();renderPicker()}
@@ -1328,13 +1329,13 @@ $("addBtn").onclick=openRec;
 document.querySelector('.pin.add').onclick=openRec;
 $("recClose").onclick=closeRec;
 $("kind").onclick=e=>{const b=e.target.closest("button");if(b)setKind(b.dataset.k)};
-function buildChips(){$("cats").innerHTML=CATS.map(c=>`<button type="button" data-c="${c.id}" aria-pressed="false">${escC(c.name)}</button>`).join("");}
+function buildChips(){$("cats").innerHTML=CATS.map(c=>`<button type="button" data-c="${escC(c.id)}" aria-pressed="false">${escC(c.name)}</button>`).join("");}
 buildChips();
 let recSub="";
 $("cats").onclick=e=>{const b=e.target.closest("button");if(!b)return;recCat=b.dataset.c;recSub="";
   document.querySelectorAll("#cats button").forEach(x=>x.setAttribute("aria-pressed",x===b));
   const c=CATS.find(x=>x.id===recCat);const sc=$("subcats");
-  sc.innerHTML=c.subs.map(([sid,sn])=>`<button type="button" data-s="${sid}" aria-pressed="false">${sn}</button>`).join("");sc.hidden=false};
+  sc.innerHTML=c.subs.map(([sid,sn])=>`<button type="button" data-s="${escH(sid)}" aria-pressed="false">${escH(sn)}</button>`).join("");sc.hidden=false};
 $("subcats").onclick=e=>{const b=e.target.closest("button");if(!b)return;recSub=b.dataset.s;document.querySelectorAll("#subcats button").forEach(x=>x.setAttribute("aria-pressed",x===b))};
 /* 이름으로 카테고리 · 세부 자동 선택 (링크 · 캡처 · 사진 어느 쪽이든 이름이 채워지면) — 직접 고른 건 안 바꿔요 */
 const CAT_GUESS=[
@@ -1405,7 +1406,12 @@ $("sellers").addEventListener("click",e=>{
 function naverQuery(){const q=[$("fBrand").value.trim(),$("fName").value.trim()].filter(Boolean).join(" ");$("naverBtn").href="https://search.shopping.naver.com/search/all?query="+encodeURIComponent(q)}
 ["fBrand","fName"].forEach(id=>$(id).addEventListener("input",naverQuery));
 $("naverBtn").addEventListener("click",e=>{naverQuery();if(!$("fName").value.trim()){e.preventDefault();toast("이름을 먼저 적으면 그 이름으로 검색해요")}});
-$("fPrice").addEventListener("input",e=>{const n=e.target.value.replace(/[^\d]/g,"");e.target.value=n?(+n).toLocaleString("ko-KR"):""});
+/* 통화 단추: 고른 나라 목록에 없는 통화(다른 나라에서 산 옷)면 단추를 하나 더 보여줘요 — 눌린 단추가 없으면 저장이 안 됐어요 */
+const nowCur=()=>{const b=$("cur").querySelector('[aria-pressed="true"]');return b?b.textContent:"₩"};
+function setCur(s){const box=$("cur");s=String(s||"").trim()||"₩";let b=[...box.children].find(x=>x.textContent===s);if(!b){b=document.createElement("button");b.type="button";b.textContent=s;box.appendChild(b)}[...box.children].forEach(x=>x.setAttribute("aria-pressed",x===b))}
+/* ₩ · ¥ 는 정수, 나머지는 소수 둘째 자리까지 */
+const numText=(v,s)=>s==="₩"||s==="¥"?Math.round(v).toLocaleString("ko-KR"):(+v).toLocaleString("en-US",{minimumFractionDigits:v%1?2:0,maximumFractionDigits:2});
+$("fPrice").addEventListener("input",e=>{const s=e.target.value,m=nowCur()==="₩"||nowCur()==="¥"?null:s.match(/^([^.]*)\.(\d{0,2})/),n=(m?m[1]:s).replace(/[^\d]/g,"");e.target.value=n?(+n).toLocaleString("ko-KR")+(m?"."+m[2]:""):""});
 $("fColor").addEventListener("input",e=>$("fHex").value=e.target.value);
 $("fHex").addEventListener("input",e=>{let v=e.target.value.trim();if(v&&v[0]!=="#")v="#"+v;if(/^#[0-9a-f]{6}$/i.test(v))$("fColor").value=v.toLowerCase()});
 function catLabel(c,s){const big=CATS.find(x=>x.id===c);if(!big)return"";const sub=big.subs.find(x=>x[0]===s);return sub?sub[1]:big.name}
@@ -1413,10 +1419,11 @@ $("recSave").onclick=()=>{
   const name=$("fName").value.trim();
   if(!name){$("recErr").textContent="이름을 적어주세요.";$("fName").focus();return}
   if(!recCat){$("recErr").textContent="카테고리를 골라주세요.";return}
-  const cur=document.querySelector("#cur [aria-pressed=true]").textContent;
-  const price=$("fPrice").value?cur+$("fPrice").value:"";
+  const cur=nowCur();
+  const price=$("fPrice").value?cur+(cur.length>1?" ":"")+$("fPrice").value:"";
   const wasEdit=!!editingId;
-  const old=wasEdit?ITEMS.find(x=>x.id===editingId):null;
+  /* 고치는 중에 다른 기기에서 지웠으면: 열 때의 기록으로 되살려서 저장해요 (적은 게 사라지지 않게) */
+  const at=wasEdit?ITEMS.findIndex(x=>x.id===editingId):-1,old=wasEdit?(ITEMS[at]||window.__recOld):null;
   const _oc=window.__recOptColor?window.__recOptColor():{c:"",cs:[]};const it={id:editingId||"i"+Date.now().toString(36),optColor:_oc.c,optColors:_oc.cs,kind:recKind,name,brand:$("fBrand").value.trim(),c:recCat,s:recSub,size:$("fSize").value.trim(),price,
     date:recKind==="arc"?$("fDate").value:"",shop:recKind==="arc"?$("fShop").value.trim():(recSellers[0]?recSellers[0].shop:""),
     priority:recKind==="wish"?+((document.querySelector("#fPrio [aria-pressed=true]")||{dataset:{p:3}}).dataset.p):"",
@@ -1424,11 +1431,16 @@ $("recSave").onclick=()=>{
     photo:recPhotoUrl||(old&&!recPhotoCleared?old.photo:""),photos:recExtra.slice(),chart:recChart&&recChart.rows.some(r=>r.slice(1).some(Boolean))?JSON.parse(JSON.stringify(recChart)):null,chartImg:recChartImg||"",chartNote:old&&old.chartNote||"",mySize:old&&old.mySize||"",care:old&&old.care||[],alert:old&&old.alert||null,ar:old?old.ar:"4/5",sellers:recSellers.map(x=>({...x}))};
   /* 이 화면에 없는 칸(주문 캡처 · 원래 사진 보기 · 칸별 시각 등)은 수정해도 그대로 */
   if(old)for(const k in old)if(!(k in it))it[k]=old[k];
+  /* 사진을 바꿨으면 예전 사진에서 만든 것(배경 지운 사진 · 캡처 표시)은 버려요 */
+  if(old&&it.photo!==old.photo){delete it.cut;delete it.cutOf;delete it.photoIsShot}
   if(window.__receipt){it.receipt=window.__receipt;window.__receipt=null}
-  if(window.__chartTried&&!editingId){it.chartTried=true;window.__chartTried=false}
+  if(window.__chartTried&&!editingId){it.chartTried=true;if(window.__chartFail)it.chartFail=true;window.__chartTried=window.__chartFail=false}
   if(window.__pickOrig){it.photoPicked=true}
   if(window.__findOff){it.findOff=window.__findOff;window.__findOff=null;if(window.__shotPhoto&&it.photo===window.__shotPhoto)it.photoIsShot=true}
-  if(wasEdit)ITEMS[ITEMS.findIndex(x=>x.id===editingId)]=it;else ITEMS.unshift(it);
+  /* 수정 화면을 연 뒤에 다른 기기에서 바뀐 칸은, 여기서 손대지 않았으면 그쪽 값을 지켜요 */
+  if(at>=0&&window.__recBase&&window.archiveFields){const z=v=>!v||/^(""|\[\]|null|false|0)$/.test(v)?"":v,b=window.__recBase,now=window.archiveFields(old),mine=window.archiveFields(it);
+    for(const k of new Set([...Object.keys(b),...Object.keys(now)]))if(now[k]!==b[k]&&z(mine[k])===z(b[k])){if(k in old)it[k]=old[k];else delete it[k]}}
+  if(at>=0)ITEMS[at]=it;else{if(wasEdit)it.upd=Date.now();ITEMS.unshift(it)}
   renderPins();updateCounts();
   closeRec();
   if(wasEdit){openDetail(it.id);toast("수정했어요")}
@@ -1525,8 +1537,10 @@ document.querySelectorAll("[data-size]").forEach(b=>b.onclick=()=>openSize(b.dat
 /* 통화 · 나라 (여러 개) */
 $("curs").onclick=e=>{const b=e.target.closest("button");if(!b)return;const c=b.dataset.cc;
   if(curs.includes(c)){if(curs.length===1){toast("나라는 하나 이상 골라야 해요");return}curs=curs.filter(x=>x!==c)}else curs=[...curs,c].sort((a,b2)=>Object.keys(CC).indexOf(a)-Object.keys(CC).indexOf(b2));
-  savePrefs();renderSettings();
-  const cs=document.querySelector("#cur");if(cs){const sym={KR:"₩",JP:"¥",US:"$",EU:"€",UK:"£"};cs.innerHTML=curs.map((x,i)=>`<button type="button" aria-pressed="${i===0}">${sym[x]}</button>`).join("")}};
+  savePrefs();renderSettings();renderCur()};
+/* 기록 화면의 통화 단추: 앱을 켤 때도 고른 나라대로 (예전엔 다시 켜면 € · £ 단추가 사라졌어요) */
+function renderCur(){const cs=$("cur");if(!cs)return;const sym={KR:"₩",JP:"¥",US:"$",EU:"€",UK:"£"};cs.innerHTML=curs.filter(x=>sym[x]).map((x,i)=>`<button type="button" aria-pressed="${i===0}">${sym[x]}</button>`).join("")}
+renderCur();
 
 /* 예산 */
 $("budgetBtn").onclick=()=>{
@@ -1623,7 +1637,7 @@ function pinHTML(it){
       stk=`<em class="pst szwin">${win.map(k=>`<span class="w ${st(k)}${k===order[ci]?" me":""}">${escH(k)}${st(k)==="in"?" ✓":" 품절"}</span>`).join("")}</em>`}
     else stk=ins.length?`<em class="pst in sz-all">재고 ${ins.map(k=>escH(k)).join(" · ")}</em>`:`<em class="pst out">전부 품절</em>`}}
   if(!wish)stk=""; /* 아카이브(산 옷)는 사이즈 · 재고 없이 깔끔하게 */
-  return `<button class="pin" type="button" data-id="${it.id}" data-kind="${it.kind}" data-c="${it.c}" data-s="${it.s||""}">${ph}<div class="tx"><b>${escH((it.brand?it.brand+" ":"")+it.name)}</b><small>${sub}${it.alert&&(it.alert.restock||it.alert.price)?' <i class="alon">알림</i>':""}</small><span>${escH(it.price)}</span>${stk}</div></button>`;
+  return `<button class="pin" type="button" data-id="${escH(it.id)}" data-kind="${escH(it.kind)}" data-c="${escH(it.c)}" data-s="${escH(it.s||"")}">${ph}<div class="tx"><b>${escH((it.brand?it.brand+" ":"")+it.name)}</b><small>${sub}${it.alert&&(it.alert.restock||it.alert.price)?' <i class="alon">알림</i>':""}</small><span>${escH(it.price)}</span>${stk}</div></button>`;
 }
 function prioNum(p){if(typeof p==="number")return p;if(p==="꼭 살 거")return 1;if(p==="고민 중")return 3;const n=parseInt(p,10);return n>=1&&n<=10?n:3}
 function renderPins(){
@@ -1689,12 +1703,13 @@ $("dtBody").addEventListener("click",async e=>{
 $("dtEdit").onclick=()=>{
   const it=ITEMS.find(x=>x.id===dtId);if(!it)return;
   openRec();editingId=it.id;setKind(it.kind);
+  window.__recOld={...it};window.__recBase=window.archiveFields?window.archiveFields(it):null;
   rec.querySelector(".sbar h2").textContent="기록 수정";
   $("fName").value=it.name;$("fBrand").value=it.brand||"";
   const cb=document.querySelector('#cats button[data-c="'+it.c+'"]');if(cb)cb.click();
   if(it.s){const sb=document.querySelector('#subcats button[data-s="'+it.s+'"]');if(sb)sb.click()}
   $("fSize").value=it.size||"";
-  const m=(it.price||"").match(/^(\D*)([\d,]+)/);if(m){$("fPrice").value=m[2];document.querySelectorAll("#cur button").forEach(b=>b.setAttribute("aria-pressed",b.textContent===m[1]))}
+  const m=(it.price||"").match(/^(\D*)([\d,]+(?:\.\d{1,2}(?!\d))?)/);if(m){window.__curWas=nowCur();$("fPrice").value=m[2];setCur(m[1])}
   if(it.kind==="arc"){$("fDate").value=it.date||"";$("fShop").value=it.shop||""}
   else{const pn=prioNum(it.priority);document.querySelectorAll("#fPrio button").forEach(b=>b.setAttribute("aria-pressed",+b.dataset.p===pn))}
   if(it.color){$("fHex").value=it.color;$("fColor").value=it.color}
@@ -1720,13 +1735,13 @@ const CHART_T={
 function chartFor(c){const t=CHART_T[c]||{cols:["FREE"],rows:["총장"]};return {cols:[...t.cols],rows:t.rows.map(r=>[r,...t.cols.map(()=>"")])}}
 function renderChart(){
   const t=$("szt");if(!t)return;
-  if(!recChart){t.innerHTML="";$("sztNote").hidden=false;$("sztEx").hidden=true;$("sztImgPrev").hidden=!recChartImg;$("sztImgPrev").innerHTML=recChartImg?`<img src="${recChartImg}" alt="사이즈표 사진"><button type="button" class="szimg-del" id="sztImgDel">✕ 사진 빼기</button>`:"";return}
+  if(!recChart){t.innerHTML="";$("sztNote").hidden=false;$("sztEx").hidden=true;$("sztImgPrev").hidden=!recChartImg;$("sztImgPrev").innerHTML=recChartImg?`<img src="${escH(recChartImg)}" alt="사이즈표 사진"><button type="button" class="szimg-del" id="sztImgDel">✕ 사진 빼기</button>`:"";return}
   $("sztNote").hidden=true;
   const mis=myCols({c:recCat,chart:recChart}).names.map(n=>recChart.cols.indexOf(n));
   const cls=i=>mis.includes(i)?' class="mine"':"";
   t.innerHTML=`<thead><tr><th>항목</th>${recChart.cols.map((c,i)=>`<th${cls(i)}><button class="x" type="button" data-dc="${i}" aria-label="이 사이즈 빼기">✕</button><input value="${escH(c)}" data-ch="${i}" aria-label="사이즈 이름"></th>`).join("")}</tr></thead>
     <tbody>${recChart.rows.map((r,ri)=>`<tr><td><input value="${escH(r[0])}" data-rl="${ri}" aria-label="항목 이름"></td>${r.slice(1).map((v,ci)=>`<td${cls(ci)}><input value="${escH(v)}" data-r="${ri}" data-c="${ci}" inputmode="decimal" aria-label="${escH(r[0])} ${escH(recChart.cols[ci])}"></td>`).join("")}</tr>`).join("")}</tbody>`;
-  $("sztImgPrev").hidden=!recChartImg;$("sztImgPrev").innerHTML=recChartImg?`<img src="${recChartImg}" alt="사이즈표 사진"><button type="button" class="szimg-del" id="sztImgDel">✕ 사진 빼기</button>`:"";
+  $("sztImgPrev").hidden=!recChartImg;$("sztImgPrev").innerHTML=recChartImg?`<img src="${escH(recChartImg)}" alt="사이즈표 사진"><button type="button" class="szimg-del" id="sztImgDel">✕ 사진 빼기</button>`:"";
 }
 $("szt").addEventListener("input",e=>{const x=e.target;if(!recChart)return;
   if(x.dataset.ch!==undefined){recChart.cols[+x.dataset.ch]=x.value}
@@ -1737,7 +1752,7 @@ $("szt").addEventListener("change",e=>{if(e.target.dataset.ch!==undefined)render
 $("szt").addEventListener("click",e=>{const b=e.target.closest("[data-dc]");if(!b||!recChart||recChart.cols.length<2)return;const i=+b.dataset.dc;recChart.cols.splice(i,1);recChart.rows.forEach(r=>r.splice(i+1,1));renderChart()});
 $("addCol").onclick=()=>{if(!recChart)recChart=chartFor(recCat);recChart.cols.push("");recChart.rows.forEach(r=>r.push(""));renderChart();const hs=$("szt").querySelectorAll("thead input");hs[hs.length-1].focus()};
 $("addRow").onclick=()=>{if(!recChart)recChart=chartFor(recCat);recChart.rows.push(["",...recChart.cols.map(()=>"")]);renderChart();const ls=$("szt").querySelectorAll("[data-rl]");ls[ls.length-1].focus()};
-$("sztImg").addEventListener("change",async e=>{const f0=e.target.files&&e.target.files[0];if(!f0)return;let f=f0;try{if(typeof shrink==="function")f=await shrink(f0,1800)}catch(err){}const r=new FileReader();r.onload=()=>{recChartImg=r.result;renderChart()};r.readAsDataURL(f)});
+$("sztImg").addEventListener("change",async e=>{const f0=e.target.files&&e.target.files[0];if(!f0)return;let f=f0;try{if(typeof shrink==="function")f=await shrink(f0,1800,true)}catch(err){}const r=new FileReader();r.onload=()=>{recChartImg=r.result;renderChart()};r.readAsDataURL(f)});
 $("cats").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;
   if(!recChart||!recChart.rows.some(r=>r.slice(1).some(Boolean))){recChart=chartFor(b.dataset.c)}
   setTimeout(renderChart,0)});
@@ -1868,7 +1883,7 @@ function renderBR(){
   const list=BR.tab==="brand"?BR.brands:BR.shops;
   $("brBody").innerHTML=`<div class="brtabs"><button type="button" data-t="brand" aria-pressed="${BR.tab==="brand"}">브랜드<span>${BR.brands.length}</span></button><button type="button" data-t="shop" aria-pressed="${BR.tab==="shop"}">편집샵<span>${BR.shops.length}</span></button></div>`
    +list.map(x=>{const mine=BR.tab==="brand"?itemsOfBrand(x):itemsOfShop(x);const rel=BR.tab==="brand"?x.shops:x.brands;
-    return `<div class="brcard" data-id="${x.id}"><div class="bh"><div><b>${escH(x.name)}</b>${x.sub?`<small>${escH(x.sub)}</small>`:""}</div><button class="bdel" type="button" data-del aria-label="${escH(x.name)} 지우기">✕</button></div>
+    return `<div class="brcard" data-id="${escH(x.id)}"><div class="bh"><div><b>${escH(x.name)}</b>${x.sub?`<small>${escH(x.sub)}</small>`:""}</div><button class="bdel" type="button" data-del aria-label="${escH(x.name)} 지우기">✕</button></div>
       <div class="brlinks">${x.links.length?x.links.map((l,li)=>`<div class="brl"><a href="${escH(safeHref(l.url))}" target="_blank" rel="noopener noreferrer"><span>${escH(l.label)} ↗</span><em>${escH(l.url.replace(/^https?:\/\/(www\.)?/,"").replace(/\/$/,""))}</em></a><button type="button" class="brl-del" data-brldel="${li}" aria-label="이 링크 빼기">✕</button></div>`).join(""):'<div class="nolink">아직 링크가 없어요</div>'}</div>
       <div class="braddl"><input type="url" inputmode="url" placeholder="링크 추가 (https://)" data-newlink aria-label="링크 추가"><button type="button" data-addlink>추가</button></div>
       ${rel.length?`<div class="brtags">${rel.map(r=>`<span>${BR.tab==="brand"?"파는 곳 · ":"취급 · "}${escH(r)}</span>`).join("")}</div>`:""}
@@ -1920,8 +1935,8 @@ function renderSearch(){
   const items=pool.filter(it=>norm(haystack(it)).includes(q));
   const brands=[...BR.brands.map(b=>({...b,t:"brand"})),...BR.shops.map(s=>({...s,t:"shop"}))].filter(b=>norm([b.name,b.sub,...(b.aka||[])].join(" ")).includes(q));
   if(!items.length&&!brands.length){$("srBody").innerHTML=`<div class="srempty"><b>"${escH(raw)}" 결과가 없어요</b>다른 말로 찾아보거나, 위시 · 아카이브 필터를 전체로 바꿔보세요</div>`;return}
-  $("srBody").innerHTML=(brands.length?`<div class="srsec"><h3>브랜드 · 편집샵</h3><div class="srres">${brands.map(b=>`<button class="srrow" type="button" data-b="${b.id}" data-t="${b.t}"><span class="bico">${escH(b.name.slice(0,1))}</span><span><b>${hl(b.name,raw)}</b><small>${b.t==="brand"?"브랜드":"편집샵"}${b.sub?" · "+escH(b.sub):""}</small></span><span class="pr">→</span></button>`).join("")}</div></div>`:"")
-    +(items.length?`<div class="srsec"><h3>옷 ${items.length}개</h3><div class="srres">${items.map(it=>`<button class="srrow" type="button" data-id="${it.id}"><span class="th">${it.photo?`<img src="${escH(it.photo)}" alt="">`:escH((it.brand||it.name).slice(0,6))}</span><span><b>${hl((it.brand?it.brand+" ":"")+it.name,raw)}</b><small>${hl([catLabel(it.c,it.s),it.size,it.shop].filter(Boolean).join(" · "),raw)}</small></span><span class="pr">${escH(it.price)}${it.kind==="wish"?"<i>WISH</i>":""}</span></button>`).join("")}</div></div>`:"");
+  $("srBody").innerHTML=(brands.length?`<div class="srsec"><h3>브랜드 · 편집샵</h3><div class="srres">${brands.map(b=>`<button class="srrow" type="button" data-b="${escH(b.id)}" data-t="${b.t}"><span class="bico">${escH(b.name.slice(0,1))}</span><span><b>${hl(b.name,raw)}</b><small>${b.t==="brand"?"브랜드":"편집샵"}${b.sub?" · "+escH(b.sub):""}</small></span><span class="pr">→</span></button>`).join("")}</div></div>`:"")
+    +(items.length?`<div class="srsec"><h3>옷 ${items.length}개</h3><div class="srres">${items.map(it=>`<button class="srrow" type="button" data-id="${escH(it.id)}"><span class="th">${it.photo?`<img src="${escH(it.photo)}" alt="">`:escH((it.brand||it.name).slice(0,6))}</span><span><b>${hl((it.brand?it.brand+" ":"")+it.name,raw)}</b><small>${hl([catLabel(it.c,it.s),it.size,it.shop].filter(Boolean).join(" · "),raw)}</small></span><span class="pr">${escH(it.price)}${it.kind==="wish"?"<i>WISH</i>":""}</span></button>`).join("")}</div></div>`:"");
 }
 $("srInput").addEventListener("input",renderSearch);
 $("srInput").addEventListener("keydown",e=>{if(e.key==="Enter"){saveRecent($("srInput").value);$("srInput").blur()}});
@@ -1988,7 +2003,8 @@ applyTheme();
 <script>
 /* ---------- 첫 화면 사진: 내 사진 추가 ---------- */
 /* 기록 화면에서 사진 · 캡처로 담기: 파일 고르기 · 끌어다 놓기 · Ctrl+V → 캡처 읽기(이름 · 가격 · 주문 내역)와 같은 길로 */
-async function shotFromFile(f){if(!f||!/^image\//.test(f.type||""))return;let b=f;try{b=await shrink(f,2000)}catch(e){}
+for(const k of ["dragover","drop"])document.addEventListener(k,e=>{if(e.dataTransfer&&[...e.dataTransfer.types].includes("Files")&&!(e.target.closest&&e.target.closest("input[type=file]")))e.preventDefault()});
+async function shotFromFile(f){if(!f||!/^image\//.test(f.type||""))return;let b=f;try{b=await shrink(f,2000,true)}catch(e){}
   const url=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(b)});
   if(window.archiveShot&&window.archiveShot.from)window.archiveShot.from(url);else{recCands=[url];recSel=[0];applyPick();renderPicker()}}
 document.addEventListener("change",e=>{if(e.target.id!=="shotFile")return;const f=e.target.files&&e.target.files[0];e.target.value="";shotFromFile(f)});
@@ -1997,11 +2013,12 @@ document.addEventListener("change",e=>{if(e.target.id!=="shotFile")return;const 
   document.addEventListener("dragleave",e=>{const z=zone();if(z&&e.target===z)z.classList.remove("drag")});
   document.addEventListener("drop",e=>{const z=zone();if(!z||!rec.classList.contains("on")||!e.target.closest||!e.target.closest(".linkcard"))return;const f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0];if(f&&/^image\//.test(f.type)){e.preventDefault();e.stopPropagation();z.classList.remove("drag");shotFromFile(f)}},true);
   document.addEventListener("paste",e=>{if(!rec.classList.contains("on"))return;const it=[...((e.clipboardData||{}).items||[])].find(x=>/^image\//.test(x.type));if(!it)return;e.preventDefault();e.stopPropagation();shotFromFile(it.getAsFile())},true)}
-async function shrink(file,max){
+/* tall: 세로로 긴 캡처는 긴 쪽이 아니라 너비로 줄여요 (긴 쪽으로 줄이면 글자가 안 보여요) */
+async function shrink(file,max,tall){
   let src,w,hh;
   try{const b=await createImageBitmap(file);src=b;w=b.width;hh=b.height}
   catch(e){const url=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(file)});src=await new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=url});w=src.naturalWidth;hh=src.naturalHeight}
-  const s=Math.min(1,max/Math.max(w,hh));const c=document.createElement("canvas");c.width=Math.round(w*s);c.height=Math.round(hh*s);
+  const s=Math.min(1,tall&&hh>w*3?Math.min(1080/w,16000/hh):max/Math.max(w,hh));const c=document.createElement("canvas");c.width=Math.round(w*s);c.height=Math.round(hh*s);
   c.getContext("2d").drawImage(src,0,0,c.width,c.height);const wb=await new Promise(ok=>c.toBlob(ok,"image/webp",0.8));if(wb&&wb.type==="image/webp")return wb;return await new Promise(ok=>c.toBlob(ok,"image/jpeg",0.84));
 }
 let HERO=[{src:"img/hero1.jpg",pos:"50% 35%",cap:"LANTERN · NIGHT MARKET",builtin:true},{src:"img/hero2.jpg",pos:"60% 55%",cap:"OLD SHELF · LEATHER GLOVES",builtin:true}];
@@ -2067,7 +2084,7 @@ function barChart(bars,{hiIdx=-1,h=150}={}){
 function catBars(rows){const tot=rows.reduce((s,r)=>s+r.krw,0)||1;const by=CATS.map(c=>({n:c.name,v:rows.filter(r=>r.c===c.id).reduce((s,r)=>s+r.krw,0)})).filter(x=>x.v).sort((a,b)=>b.v-a.v);
   if(!by.length)return"";return `<div class="stcard"><h3>카테고리별<span>${by.length}개</span></h3>${by.map(x=>`<div class="hb"><span>${escH(x.n)}</span><span class="t"><i style="width:${(x.v/by[0].v*100).toFixed(1)}%"></i></span><b>${won(x.v)} · ${Math.round(x.v/tot*100)}%</b></div>`).join("")}</div>`}
 function itemList(rows,title){if(!rows.length)return"";const s=rows.slice().sort((a,b)=>b.date.localeCompare(a.date));
-  return `<div class="stcard"><h3>${title}<span>${s.length}개</span></h3>${s.slice(0,30).map(r=>`<button class="strow" type="button" ${ST.example?"":`data-id="${r.id}"`}><span class="th">${r.photo?`<img src="${escH(r.photo)}" alt="">`:escH((r.brand||r.name).slice(0,6))}</span><span><b>${escH((r.brand?r.brand+" ":"")+r.name)}</b><small>${r.date.replace(/-/g,". ")} · ${escH(catLabel(r.c,r.s))}</small></span><em>${won(r.krw)}</em></button>`).join("")}${s.length>30?`<p class="stfoot">외 ${s.length-30}개</p>`:""}</div>`}
+  return `<div class="stcard"><h3>${title}<span>${s.length}개</span></h3>${s.slice(0,30).map(r=>`<button class="strow" type="button" ${ST.example?"":`data-id="${escH(r.id)}"`}><span class="th">${r.photo?`<img src="${escH(r.photo)}" alt="">`:escH((r.brand||r.name).slice(0,6))}</span><span><b>${escH((r.brand?r.brand+" ":"")+r.name)}</b><small>${escH(String(r.date||"").replace(/-/g,". "))} · ${escH(catLabel(r.c,r.s))}</small></span><em>${won(r.krw)}</em></button>`).join("")}${s.length>30?`<p class="stfoot">외 ${s.length-30}개</p>`:""}</div>`}
 function renderStats(){
   const {rows,undated,foreign}=dataset();const [cy,cm]=curYM();
   if(!ST.ym)ST.ym=[cy,cm];
@@ -2182,7 +2199,7 @@ function openCmpPicker(it){
   openEd(CATNAME(c)+" 비교 기준",()=>{
     $("edBody").innerHTML=`<p class="note">고른 옷의 실측과 비교해서 표에 +/− cm로 보여줘요. ${escH(CATNAME(c))}에서 같이 써요.</p>
       <div class="card2 pick">${cands.map(x=>{const R0=(()=>{const s=refs[c];refs[c]={kind:"item",id:x.id};const r=refFor(c);refs[c]=s;return r})();
-        return `<button type="button" class="row" data-pk="${x.id}"><span class="lb">${escH((x.brand?x.brand+" ":"")+x.name)}<small>${R0?"기준 사이즈 "+escH(R0.size):"산 사이즈가 표에 없어요 · 옷에서 내 사이즈를 골라주세요"}</small></span><i class="rd"></i></button>`}).join("")}
+        return `<button type="button" class="row" data-pk="${escH(x.id)}"><span class="lb">${escH((x.brand?x.brand+" ":"")+x.name)}<small>${R0?"기준 사이즈 "+escH(R0.size):"산 사이즈가 표에 없어요 · 옷에서 내 사이즈를 골라주세요"}</small></span><i class="rd"></i></button>`}).join("")}
         <button type="button" class="row" data-pk="custom"><span class="lb">직접 재서 입력<small>가진 옷을 줄자로 재서 넣어요</small></span><i class="rd"></i></button>
         <button type="button" class="row" data-pk="none"><span class="lb">비교 안 함</span><i class="rd"></i></button></div>
       ${cands.length?"":`<p class="note">아카이브에 사이즈표가 있는 ${escH(CATNAME(c))}가 아직 없어요. 가진 옷을 사이즈표와 같이 기록하거나 직접 재서 넣어주세요.</p>`}
@@ -2201,7 +2218,10 @@ function openCmpPicker(it){
 }
 
 /* 알림 */
-function priceNum(p){const n=String(p||"").replace(/[^\d]/g,"");return n?+n:0}
+function priceNum(p){const s=String(p||""),d=s.match(/\.(\d{1,2})\D*$/),n=(d?s.slice(0,d.index):s).replace(/[^\d]/g,"");return +(n||0)+(d?+("0."+d[1]):0)}
+/* 가격이 내려갔나: 같은 통화끼리만 비교해요 · 목표 가격(₩)은 그 통화로 바꿔서 봐요 (예전엔 $115.50 을 11,550 으로 봐서 잘못 울렸어요) */
+const curOf=p=>(String(p||"").match(/^[^\d]*/)||[""])[0].trim();
+function priceDrop(was,now,target){const a=priceNum(was),b=priceNum(now);return a>0&&b>0&&b<a&&curOf(was)===curOf(now)&&(!+target||b<=(window.archiveFx?window.archiveFx.inCur(+target,curOf(now)):+target))}
 function alertHTML(it){if(it.kind!=="wish")return"";const a=it.alert||{};const my=myCols(it).names;const hasStock=(it.sellers||[]).some(s=>s.stock);
   let rs;const allMto=(it.sellers||[]).length&&(it.sellers||[]).every(s=>s.mto);if(allMto)rs="주문 제작이라 재입고 알림이 필요 없어요 · 주문이 마감되거나 다시 열리면 ‘지금 확인’ 때 알려줘요";else if(!hasStock)rs="이 옷은 판매처 재고 정보가 없어요";else if(!my.length)rs="재고 칸에서 내 사이즈를 먼저 골라주세요";
   else{const st=it.sellers.map(s=>s.stock&&s.stock[my[0]]);rs=st.includes("in")?`지금 ${escH(my[0])} 재고 있어요 · 품절됐다가 다시 들어오면 알려줘요`:`지금 ${escH(my[0])} 품절이거나 확인 필요 · 들어오면 바로 알려줘요`}
@@ -2252,7 +2272,7 @@ function renderAlertSet(){const f=$("alFreq");if(!f)return;f.querySelectorAll("b
 $("alFreq").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;alertCfg.freq=+b.dataset.f;savePrefs();renderAlertSet()});
 $("alQuiet").addEventListener("click",()=>{setTimeout(()=>{alertCfg.quiet=$("alQuiet").getAttribute("aria-checked")==="true";savePrefs()},0)});
 $("alList").onclick=()=>{const L=ITEMS.filter(x=>x.kind==="wish"&&x.alert&&(x.alert.restock||x.alert.price));
-  openEd("알림 켠 옷",()=>{$("edBody").innerHTML=L.length?`<div class="card2">${L.map(x=>`<button type="button" class="row" data-go="${x.id}"><span class="lb">${escH((x.brand?x.brand+" ":"")+x.name)}<small>${[x.alert.restock?(myCols(x).names[0]||"")+" 재입고":"",x.alert.price?"가격 인하":""].filter(Boolean).join(" · ")}</small></span><span class="val"></span></button>`).join("")}</div>`:`<p class="note">아직 없어요. 위시 옷을 열고 알림을 켜면 여기 모여요.</p>`;
+  openEd("알림 켠 옷",()=>{$("edBody").innerHTML=L.length?`<div class="card2">${L.map(x=>`<button type="button" class="row" data-go="${escH(x.id)}"><span class="lb">${escH((x.brand?x.brand+" ":"")+x.name)}<small>${[x.alert.restock?(myCols(x).names[0]||"")+" 재입고":"",x.alert.price?"가격 인하":""].filter(Boolean).join(" · ")}</small></span><span class="val"></span></button>`).join("")}</div>`:`<p class="note">아직 없어요. 위시 옷을 열고 알림을 켜면 여기 모여요.</p>`;
     $("edBody").querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>{closeEd();if(typeof setPanel==="function")setPanel(false);openDetail(b.dataset.go)})},null)};
 $("alTest").onclick=()=>{const it=ITEMS.find(x=>x.kind==="wish"&&x.alert&&x.alert.restock)||ITEMS.find(x=>x.kind==="wish");if(!it)return;
   const sz=myCols(it).names[0]||"",s=(it.sellers||[])[0];showNotif(sz?`${sz} 재입고`:"가격 인하",`${(it.brand?it.brand+" ":"")+it.name}${s?" · "+s.shop+" "+(s.price||""):""}`,it.id)};
