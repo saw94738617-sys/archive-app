@@ -408,6 +408,14 @@ function pickSzOpt(opts){const isSz=o=>/^(XX?S|XX?L|XXXL|[SML]|FREE|F|\d{1,3}(\.
   const note=o=>/환불|교환|불가|안내|notice|refund|final sale/i.test(o);const col=o=>/^(black|white|navy|brown|grey|gray|beige|olive|khaki|ivory|cream|indigo|blue|red|green|블랙|화이트|네이비|브라운|그레이|베이지|올리브|카키)/i.test(clean(o));
   return opts.find(isSz)||opts.find(o=>!note(o)&&!col(o))||null}
 function brandTail(b){b=clean(b||"");let t=b;for(let i=0;i<3;i++)t=t.replace(/\s*[-|·–]?\s*(official\s*)?(online\s*)?(web\s*)?(shop|store|mall|boutique)\s*$/i,"").replace(/\s*(公式)?(オンライン)?(ストア|ショップ|通販)\s*$/,"").replace(/\s*(공식\s*)?(온라인\s*)?(스토어|쇼핑몰|몰|샵)\s*$/,"").replace(/\s*(official|online|公式|공식)\s*$/i,"").trim();return t.length>=2?t:b}
+/* 할인 전 가격(정가): 상품 데이터에 적힌 값 → 이름이 뚜렷한 '할인 전 가격' 칸. 파는 가격보다 비쌀 때만 믿어요 */
+function listPrice(doc,P,offers,sh){if(P.price==null)return null;const num=v=>+String(v==null?"":v).replace(/[^\d.]/g,"")||0;
+  const ok=n=>n>P.price&&n<=P.price*10?n:null;
+  for(const o of offers)for(const q of [].concat(o.priceSpecification||[]))if(q&&/ListPrice|StrikethroughPrice|\bMSRP\b|SRP$/i.test(String(q.priceType||""))&&ok(num(q.price)))return num(q.price);
+  if(sh&&sh.price===P.price&&ok(sh.list||0))return sh.list;
+  const a=ok(num(meta(doc,"product:original_price:amount")));if(a)return a;
+  for(const el of doc.querySelectorAll("#span_product_price_custom,.consumer,.org_price,.origin_price,.original_price,.before_price")){if(el.closest('[class*=relat],[class*=recommend],[class*=list],li'))continue;const m=clean(el.textContent).match(/\d{1,3}(?:,\d{3})+|\d{4,}/);const n=m&&ok(num(m[0]));if(n)return n}
+  return null}
 async function shopifyData(url,html){if(!/cdn\.shopify\.com|Shopify\.theme|shopify-section/i.test(html))return null;
   try{const u=new URL(url);const m=u.pathname.match(/\/products\/[^/?#]+/);if(!m)return null;const j=JSON.parse(await getText(u.origin+m[0]+".js"));
     const cur=(html.match(/Shopify\.currency\s*=\s*\{[^}]*"active"\s*:\s*"([A-Z]{3})"/)||[])[1]||meta(new DOMParser().parseFromString(html,"text/html"),"og:price:currency","product:price:currency")||"";
@@ -415,7 +423,7 @@ async function shopifyData(url,html){if(!/cdn\.shopify\.com|Shopify\.theme|shopi
     const dec=100; /* 쇼피파이 .js 가격은 엔화 · 원화도 100배로 와요 (¥104,500 → 10450000) */
     const by={};const isSz=o=>/^(XX?S|XX?L|XXXL|[SML]|FREE|F|\d{1,3}(\.\d)?|US ?\d+(\.5)?)$/i.test(clean(o))||/\(\d{2}(\.\d)?cm\)/i.test(o);
     (j.variants||[]).forEach(v=>{const opts=[v.option1,v.option2,v.option3].filter(Boolean);const sz=opts.find(isSz);const col=opts.filter(o=>o!==sz).join(" / ");if(!sz||!col)return;const k=sizeKey(sz);(by[col]=by[col]||{})[k]=by[col][k]==="in"?"in":(v.available?"in":"out")});
-    return {name:j.title,brand:j.vendor,price:j.price!=null?j.price/dec:null,currency:cur,images:(j.images||[]).map(s=>absUrl(s,url)),stock:Object.keys(st).length?st:null,by:Object.keys(by).length>=2?by:null}}catch(e){return null}}
+    return {name:j.title,brand:j.vendor,price:j.price!=null?j.price/dec:null,list:j.compare_at_price?j.compare_at_price/dec:null,currency:cur,images:(j.images||[]).map(s=>absUrl(s,url)),stock:Object.keys(st).length?st:null,by:Object.keys(by).length>=2?by:null}}catch(e){return null}}
 
 /* 옵션 이름이 사이즈가 아니라 상품 이름 · 모델명인 재고(가방 등) → 전체 재고 "in"/"out" · 사이즈 재고면 null
    (폰 배경 재고 확인도 같은 기준 · 가방처럼 상품 이름이 사이즈 자리에 들어가지 않게) */
@@ -515,6 +523,9 @@ async function readProduct(url){
   if(P.mto&&!P.closed){try{const t=clean(doc.title||"")+" "+clean((doc.querySelector('meta[property="og:title"]')||{}).content||"");
     const btn=[...doc.querySelectorAll('button,a[class*="buy" i],a[class*="btn" i],[class*="buy" i],[class*="purchase" i],[class*="soldout" i],[class*="sold_out" i]')].some(e=>e.children.length<=1&&/^(품절|일시\s*품절|sold\s*-?\s*out|구매\s*불가|주문\s*불가)$/i.test(clean(e.textContent)));
     if(/sold\s*-?\s*out|품절/i.test(t)||P.whole==="out"||btn){P.closed=true;P.src.push("주문 마감(품절)")}}catch(e){}}
+  P.list=listPrice(doc,P,offers,sh);
+  /* 할인 전 가격과 할인가를 따로 적어 두는 쇼핑몰: 할인가가 더 싸면 그게 실제로 내는 가격이에요 */
+  {const v=+String(meta(doc,"product:sale_price:amount")||"").replace(/[^\d.]/g,"");if(v&&v<P.price&&v*10>=P.price)P.sale=v}
   if(!P.currency){const host=new URL(url).hostname;P.currency=/\.jp$/.test(host)?"JPY":/\.kr$|\.co\.kr$/.test(host)?"KRW":""}
   return P;
 }
@@ -579,7 +590,7 @@ async function realFetch(){
     const fill=[];
     if(P.name&&nameBlank()){$("fName").value=P.name;$("fName").classList.add("flash");fill.push("이름")}
     if(P.brand&&!$("fBrand").value){$("fBrand").value=P.brand;fill.push("브랜드")}
-    if(P.price!=null&&!$("fPrice").value){const code=String(P.currency||"").toUpperCase(),sym=CUR[code]||(/^[A-Z]{3}$/.test(code)?code:"₩");setCur(sym);$("fPrice").value=numText(P.price,sym);fill.push("가격")}
+    if(P.price!=null&&!$("fPrice").value){const code=String(P.currency||"").toUpperCase(),sym=CUR[code]||(/^[A-Z]{3}$/.test(code)?code:"₩");const lp=recKind==="arc"&&(recBasis==="list"?P.list:P.sale);setCur(sym);$("fPrice").value=numText(lp||P.price,sym);fill.push(lp?basisName(recBasis):"가격")}
     if(P.chart&&(!recChart||!recChart.rows.some(r=>r.slice(1).some(Boolean)))){recChart=P.chart;if(P.chartImg)recChartImg=P.chartImg;renderChart();const ex=$("sztEx");if(ex)ex.hidden=true;fill.push(P.chartGen?"사이즈(나라별 환산)":P.chartImg?"사이즈표(상세 이미지)":"사이즈표")}
     $("fetchStatus").innerHTML='<span class="spin"></span>사진 가져오는 중…';
     const urls=P.images.slice(0,9);const got=[];let shut=0;
@@ -624,7 +635,7 @@ function fillBlanks(it,P,s){let ch=false;if(it.offMiss&&s&&s.url){delete it.offM
   if(P.name&&nameIsBlank(it.name)&&!nameIsBlank(P.name)){it.name=clean(P.name);ch=true}
   if(P.brand&&!String(it.brand||"").trim()){it.brand=brandTail(P.brand);ch=true}
   if(!it.photo&&P.images&&P.images[0]){it.photo=P.images[0];ch=true}
-  if(!String(it.price||"").trim()&&P.price!=null){const fp=fmtPrice(P.price,P.currency);if(fp){it.price=fp;ch=true}}
+  if(!String(it.price||"").trim()&&P.price!=null){const fp=fmtPrice(it.kind==="arc"&&(it.priceBasis==="list"?P.list:it.priceBasis==="paid"&&P.sale)||P.price,P.currency);if(fp){it.price=fp;ch=true}}
   if(!it.chart&&P.chart&&P.chart.rows&&P.chart.rows.length){it.chart=normChart(P.chart,it.c);ch=true}
   if(it.catGuess&&typeof CAT_GUESS!=="undefined"&&it.name&&!nameIsBlank(it.name)){const g=CAT_GUESS.find(([id,re])=>CATS.some(c=>c.id===id)&&re.test(it.name));if(g){it.c=g[0];const sb=g[2].find(([sid,re])=>re.test(it.name));it.s=sb?sb[0]:""}delete it.catGuess;ch=true}
   if(s&&!s.shop&&P.shop){s.shop=P.shop;ch=true}
@@ -690,8 +701,32 @@ async function checkAlerts(force){
 async function buildBackup(){await persistAll();
   let prefs={};try{prefs=JSON.parse(localStorage.getItem("archive-prefs")||"{}")}catch(e){}
   return JSON.stringify({app:"archive",v:1,at:new Date().toISOString(),items:ITEMS,prefs})}
+/* 백업 파일 암호: 암호 글자는 저장하지 않고, 암호로 만든 열쇠(꺼내 볼 수 없는 형태)만 이 기기에 둬요 */
+const KDF_N=600000;
+const toB64=a=>{let s="";for(let i=0;i<a.length;i+=32768)s+=String.fromCharCode.apply(null,a.subarray(i,i+32768));return btoa(s)};
+const fromB64=t=>{const s=atob(t),a=new Uint8Array(s.length);for(let i=0;i<s.length;i++)a[i]=s.charCodeAt(i);return a};
+async function pwKey(pw,salt,n){const k=await crypto.subtle.importKey("raw",new TextEncoder().encode(pw.normalize("NFC")),"PBKDF2",false,["deriveKey"]);
+  return crypto.subtle.deriveKey({name:"PBKDF2",hash:"SHA-256",salt,iterations:n},k,{name:"AES-GCM",length:256},false,["encrypt","decrypt"])}
+async function putMeta(k,v){await dbReady();const t=tx("meta","readwrite");v===undefined?t.objectStore("meta").delete(k):t.objectStore("meta").put(v,k);return new Promise((ok,no)=>{t.oncomplete=ok;t.onerror=t.onabort=()=>no(t.error)})}
+async function lockFile(json){const K=await getOne("meta","bkkey");if(!K||!K.key)throw new Error("nokey");const iv=crypto.getRandomValues(new Uint8Array(12));
+  const d=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv},K.key,new TextEncoder().encode(json)));
+  return JSON.stringify({app:"archive",locked:1,kdf:"PBKDF2-SHA256",n:K.n,salt:toB64(K.salt),iv:toB64(iv),data:toB64(d)})}
+/* 잠긴 백업 파일 열기: 이 기기의 열쇠로 먼저 열어 보고, 안 되면 암호를 물어봐요 · 취소하면 null */
+async function openLocked(j){const salt=fromB64(j.salt),iv=fromB64(j.iv),data=fromB64(j.data),n=+j.n;if(!(n>0&&n<=5e6))throw new Error("bad");
+  const open=async k=>JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv},k,data)));let out=null;
+  try{const K=await getOne("meta","bkkey");if(K&&K.key&&toB64(K.salt)===j.salt)out=await open(K.key)}catch(e){}
+  if(!out)await askSecret({title:"잠긴 백업 파일이에요",note:"이 파일을 만들 때 정한 암호를 적어 주세요.",check:async pw=>{try{out=await open(await pwKey(pw,salt,n));return ""}catch(e){return "암호가 다르거나 파일이 깨졌어요"}}});
+  return out}
+window.archiveBkLock=async on=>{
+  if(!on){setOpt("bkLock",false);try{await putMeta("bkkey")}catch(e){}toast("이제 만드는 백업 파일은 잠기지 않아요");return}
+  if(!(window.crypto&&crypto.subtle)){toast("이 기기에서는 백업 파일을 잠글 수 없어요");return}
+  const ok=await askSecret({title:"백업 파일 암호 정하기",note:"8자 이상으로 정해 주세요. 앱은 암호를 따로 보관하지 않아서, 잊으면 잠긴 백업 파일을 열 수 없어요.",twice:true,check:async pw=>{const salt=crypto.getRandomValues(new Uint8Array(16));await putMeta("bkkey",{key:await pwKey(pw,salt,KDF_N),salt,n:KDF_N});return ""}});
+  if(ok){setOpt("bkLock",true);toast("이제 만드는 백업 파일은 암호로 잠겨요")}};
 async function exportBackup(){
-  try{const json=await buildBackup();const d=new Date(),name=`archive-backup-${d.getFullYear()}${String(d.getMonth()+1).padStart(2,"0")}${String(d.getDate()).padStart(2,"0")}-${String(d.getHours()).padStart(2,"0")}${String(d.getMinutes()).padStart(2,"0")}.json`;
+  try{let json=await buildBackup();
+    /* 잠그지 못하면 안 잠긴 파일을 만들지 않고 멈춰요 */
+    if(opts.bkLock)try{json=await lockFile(json)}catch(e){console.warn(e);toast("백업 파일을 잠그지 못해서 만들지 않았어요 · 설정 › 보안에서 암호를 다시 정해 주세요");return}
+    const d=new Date(),name=`archive-backup-${d.getFullYear()}${String(d.getMonth()+1).padStart(2,"0")}${String(d.getDate()).padStart(2,"0")}-${String(d.getHours()).padStart(2,"0")}${String(d.getMinutes()).padStart(2,"0")}.json`;
     if(FS){let saved="";try{await FS.writeFile({path:"Archive/"+name,data:json,directory:"DOCUMENTS",encoding:"utf8",recursive:true});saved="문서 › Archive 폴더"}catch(e){}
       const c=await FS.writeFile({path:name,data:json,directory:"CACHE",encoding:"utf8"});
       try{localStorage.setItem("archive-lastbackup",stamp())}catch(e){}
@@ -701,7 +736,7 @@ async function exportBackup(){
     if(typeof renderAcct==="function")renderAcct();
   }catch(e){console.warn(e);toast("백업을 만들지 못했어요")}}
 function importBackup(){const inp=document.createElement("input");inp.type="file";inp.accept="*/*";
-  inp.onchange=async()=>{const f=inp.files&&inp.files[0];if(!f)return;toast("불러오는 중…");try{const txt=await f.text();let j;try{j=JSON.parse(txt.replace(/^\uFEFF/,""))}catch(e){devLog({k:"err",msg:"백업 파일 읽기: "+f.name+" "+f.size+"B"});throw e}if(j.app!=="archive"||!Array.isArray(j.items))throw 0;
+  inp.onchange=async()=>{const f=inp.files&&inp.files[0];if(!f)return;toast("불러오는 중…");try{const txt=await f.text();let j;try{j=JSON.parse(txt.replace(/^\uFEFF/,""))}catch(e){devLog({k:"err",msg:"백업 파일 읽기: "+f.name+" "+f.size+"B"});throw e}if(j.app==="archive"&&j.locked){j=await openLocked(j);if(!j){toast("불러오지 않았어요");return}}if(j.app!=="archive"||!Array.isArray(j.items))throw 0;
       const cur=new Map(ITEMS.map(x=>[x.id,x]));let add=0,upd=0;j.items.forEach(x=>{if(cur.has(x.id)){const {upd:_u,fu:_f,...rest}=x;Object.assign(cur.get(x.id),rest);upd++}
         /* 지웠던 옷을 되살릴 때는 '지금 고친 것'으로 (안 그러면 다음 동기화가 다시 지워요) */
         else{if(DELS[x.id]&&DELS[x.id]>=(+x.upd||0))x.upd=Date.now();ITEMS.push(x);add++}});
@@ -711,10 +746,15 @@ function importBackup(){const inp=document.createElement("input");inp.type="file
     catch(e){toast("아카이브 백업 파일이 아니에요")}};inp.click()}
 window.archiveExport=exportBackup;window.archiveImport=importBackup;
 
+/* 최근 앱 화면에서 가리기 (폰 앱에서만) */
+{const SC=NATIVE?plug("ArchiveScreen"):null;window.archiveRecents=on=>{if(SC)Promise.resolve(SC.hideRecents({on})).catch(()=>{})};
+  if(SC)window.archiveRecents(opts.recents);else{document.querySelector('[data-opt="recents"]').disabled=true;$("recentsSub").textContent="폰 앱에서만 작동해요"}}
+
 /* ---------- 4) 뒤로가기 버튼 ---------- */
 function onBack(){
   const on=id=>{const el=$(id);return el&&el.classList.contains("on")};const click=id=>{const b=$(id);if(b)b.click()};
   if(window.archiveZoom&&window.archiveZoom.isOpen())return window.archiveZoom.close();
+  const pw=$("pwBox");if(pw)return pw.cancel();
   const ob=$("ob");if(ob&&!ob.hidden){if(typeof obStep!=="undefined"&&obStep>0){obStep--;obRender()}return}
   const lk=$("lock");if(lk&&!lk.hidden)return;
   if(on("ed"))return click("edBack");
@@ -1246,7 +1286,7 @@ const _obRender=window.obRender;if(typeof _obRender==="function"){window.obRende
 if($("ob")&&!$("ob").hidden&&typeof obRender==="function")obRender();
 renderAcct();
 /* 시작 */
-load().then(()=>{window.__archLoaded=true;if(typeof renderAcct==="function")renderAcct();if(NATIVE){window.__lastUpdCheck=Date.now();setTimeout(()=>checkUpdate(false),1800);setTimeout(checkAlerts,4000)}});
+load().then(()=>{window.__archLoaded=true;budgetTick();window.archiveFx.warm();if(typeof renderAcct==="function")renderAcct();if(NATIVE){window.__lastUpdCheck=Date.now();setTimeout(()=>checkUpdate(false),1800);setTimeout(checkAlerts,4000)}});
 
 /* ---------- 12) 기본 사용 가이드 (시작 화면 다음에 한 번, 설정에서 다시 보기) ---------- */
 const GA=(inner)=>`<svg viewBox="0 0 280 150" aria-hidden="true" font-family="Noto Sans KR,sans-serif">${inner}</svg>`;
@@ -1307,7 +1347,7 @@ $("dtBody").addEventListener("click",e=>{const it=ITEMS.find(x=>x.id===dtId);if(
   if(a){const big=CATS.find(x=>x.id===it.c);if(!big)return;const nm=(prompt(`${big.name}에 넣을 세부 카테고리 이름`)||"").trim();if(!nm)return;
     let sid=big.subs.find(([,n])=>n===nm);if(!sid){sid=["u"+Date.now().toString(36),nm];big.subs.push(sid);savePrefs()}it.s=sid[0];dtSave(it,`'${nm}' 추가했어요`);return}
   const k=e.target.closest("[data-pk]");
-  if(k){const nk=k.dataset.pk;if((it.kind==="wish"?"wish":"arc")===nk)return;it.kind=nk;if(nk==="wish"&&!it.priority)it.priority=3;dtSave(it,nk==="wish"?"위시로 옮겼어요 · 순위를 골라 주세요":"아카이브로 옮겼어요");return}
+  if(k){const nk=k.dataset.pk;if((it.kind==="wish"?"wish":"arc")===nk)return;it.kind=nk;if(nk==="arc")it.priceBasis=opts.basis;if(nk==="wish"&&!it.priority)it.priority=3;dtSave(it,nk==="wish"?"위시로 옮겼어요 · 순위를 골라 주세요":"아카이브로 옮겼어요");return}
   if(p){const n=+p.dataset.pp;if(prioNum(it.priority)===n)return;it.priority=n;dtSave(it,`${n}순위로 바꿨어요`);return}
 });
 const _od=openDetail;openDetail=function(){const r=_od.apply(this,arguments);try{const it=ITEMS.find(x=>x.id===dtId);if(it)dtPickers(it)}catch(e){devLog&&devLog({k:"err",msg:"상세 고르기: "+(e.message||e)})}return r};
@@ -1886,7 +1926,7 @@ async function fromShot(dataUrl){
     if(O.title&&nameBlank()){$("fName").value=O.title;$("fName").classList.add("flash");og.push("이름")}
     if(S.brand&&!$("fBrand").value){$("fBrand").value=S.brand;og.push("브랜드")}
     if(O.date){$("fDate").value=O.date;og.push("주문일")}
-    if(O.paid){$("fPrice").value=O.paid.toLocaleString("ko-KR");setCur("₩");og.push("결제 금액")}
+    if(O.paid){$("fPrice").value=O.paid.toLocaleString("ko-KR");setCur("₩");setRecBasis("paid");og.push("결제 금액")}
     if(O.size&&!$("fSize").value.trim()){$("fSize").value=O.size;og.push("사이즈")}
     if(SRC&&!$("fShop").value.trim())$("fShop").value=SRC.name;
     {const add=[O.no?"주문번호 "+O.no:"",O.option?"옵션 "+O.option:"",SRC?SRC.name+"에서 주문":""].filter(Boolean).join(" · ");if(add&&!$("fMemo").value.includes(O.no||add))$("fMemo").value=($("fMemo").value?$("fMemo").value+"\n":"")+add}
@@ -2554,7 +2594,12 @@ document.addEventListener("click",async e=>{if(!e.target.closest("#dtCur"))retur
   it.price=to+n.toLocaleString("ko-KR");it.upd=Date.now();if(typeof dtSave==="function")dtSave(it,`${from}${m[2]} → ${it.price} · ${fx.rough?"대략 환율":"환율 "+fx.date}`)});
 /* 인터넷에 묻지 않고, 저장해 둔 환율(없으면 대략 환율)로 ₩ 금액을 그 통화로 */
 function inCur(won,c){if(!won||!c||c==="₩")return won||0;let r=FX_FALLBACK;try{const k=JSON.parse(localStorage.getItem("archive-fx")||"null");if(k&&k.r)r=k.r}catch(e){}const k=r[CUR_CODE[c]||c];return k?Math.round(won*k*100)/100:won}
-window.archiveFx={rates:fxRates,inCur,conv:(v,from,to,r)=>{const k=v/r[from]*r[to];return to==="KRW"?Math.round(k/100)*100:Math.round(k)}};
+/* 다른 통화 가격 글자 → 원화 금액 (저장해 둔 환율, 없으면 대략 환율) · 모르는 통화면 null */
+function toKrw(p){const m=String(p||"").match(/^\s*([₩¥$€£]|[A-Z]{3})\s*([\d,]+(?:\.\d+)?)/);if(!m)return null;let r=FX_FALLBACK;try{const k=JSON.parse(localStorage.getItem("archive-fx")||"null");if(k&&k.r)r=k.r}catch(e){}
+  const c=CUR_CODE[m[1]]||m[1],v=+m[2].replace(/,/g,"");return c==="KRW"?v:r[c]&&v?window.archiveFx.conv(v,c,"KRW",r):null}
+/* 원화로 바꿔 볼 옷이 있으면 오늘 환율을 받아 두고 다시 그려요 */
+async function fxWarm(){if(!opts.krw||!ITEMS.some(x=>x.price&&!/^\s*₩/.test(x.price)))return;const fx=await fxRates();if(!fx.rough)renderPins()}
+window.archiveFx={rates:fxRates,inCur,toKrw,warm:fxWarm,conv:(v,from,to,r)=>{const k=v/r[from]*r[to];return to==="KRW"?Math.round(k/100)*100:Math.round(k)}};
 {let prev="₩";const seg=$("cur");if(seg){
   seg.addEventListener("pointerdown",()=>{const p=seg.querySelector('button[aria-pressed="true"]');prev=p?p.textContent:"₩"},true);
   seg.addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;const to=b.textContent,from=prev;prev=to;if(from===to)return;

@@ -23,7 +23,7 @@ async function handle(o){const u=new URL(o.url);if(u.hostname==='www.googleapis.
   if(typeof v==='string')return {status:200,url:o.url,headers:{'content-type':'text/html; charset=utf-8'},data:v};
   return {url:o.url,headers:{},...v}}
 const noop=new Proxy({},{get:(t,k)=>k==='then'?undefined:(k==='addListener'?()=>({remove(){}}):async()=>({}))});
-const plugins={CapacitorHttp:{get:o=>handle({...o,method:'GET'}),request:o=>handle(o)},ArchiveGAuth:{silent:async()=>({token:'T'})}};
+const plugins={CapacitorHttp:{get:o=>handle({...o,method:'GET'}),request:o=>handle(o)},ArchiveGAuth:{silent:async()=>({token:'T'})},ArchiveScreen:{hideRecents:async o=>{(window.__recents=window.__recents||[]).push(o.on)}}};
 window.ARCHIVE_GOOGLE_CLIENT='test-client';
 window.Capacitor={isNativePlatform:()=>true,registerPlugin:n=>plugins[n]||noop,Plugins:{}};
 })();
