@@ -124,6 +124,92 @@ PAGES = {
 }
 
 
+def settings_tests(b, errs):
+    """설정 화면: 눌러서 바꾸면 실제로 작동하고, 껐다 켜도 그대로인지"""
+    cx = b.new_context(accept_downloads=True); pg = phone(b, errs, cx=cx)
+    pg.evaluate("""async()=>{const d=today(),t=new Date(d+'T00:00:00');t.setDate(0);const last=t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-15';
+      localStorage.setItem('archive-fx',JSON.stringify({at:Date.now(),date:d,r:{KRW:1,JPY:0.1,USD:0.001}}));ITEMS.length=0;
+      ITEMS.push({id:'a1',kind:'arc',c:'top',name:'이번 달 셔츠',price:'₩100,000',date:d},{id:'a2',kind:'arc',c:'top',name:'이번 달 니트',price:'¥5,000',date:d},
+       {id:'a3',kind:'arc',c:'top',name:'지난달 옷',price:'₩70,000',date:last},{id:'a4',kind:'arc',c:'top',name:'날짜 없는 옷',price:'₩30,000',date:''},{id:'w1',kind:'wish',c:'top',name:'위시 옷',price:'₩900,000',date:d,priority:1});
+      await archivePersist();renderPins();setPanel(true)}""")
+    press = lambda k: pg.evaluate("k=>document.querySelector('#settings [data-opt=\"'+k+'\"]').click()", k)
+    pin = lambda i: pg.evaluate("i=>document.querySelector('#masonry .pin[data-id=\"'+i+'\"] .tx>span').textContent", i)
+    bud = lambda: pg.evaluate("[document.getElementById('budgetText').textContent,document.getElementById('budgetBar').style.width]")
+    stat = lambda: pg.evaluate("(()=>{ST.ym=null;ST.view='month';renderStats();return document.querySelector('#stBody .hero2 .num').textContent})()")
+    check("이번 달 예산: 이번 달에 산 옷만 더하고(지난달 · 날짜 없는 옷 · 위시 빼고) 통계와 같음", [bud(), stat()], [["이번 달 ₩150,000 / ₩300,000 · 50%", "50%"], "₩150,000"])
+    on = [pin("a2"), pg.evaluate("ITEMS.find(x=>x.id==='a2').price")]
+    press("krw")
+    check("원화로 바꿔 보기: 켜면 원화 · 끄면 원래 통화 · 저장된 가격은 그대로", [on, pin("a2"), bud()[0], stat()], [["≈₩50,000", "¥5,000"], "¥5,000", "이번 달 ₩100,000 / ₩300,000 · 33%", "₩100,000"])
+    press("hidePrice")
+    hid = pg.evaluate("""()=>{openDetail('a1');renderStats();const t=['#masonry','#dtBody','#stBody','#budgetText','#budgetVal'].map(q=>document.querySelector(q).innerHTML).join(' ');
+      $('srInput').value='셔츠';renderSearch();const r=/[₩¥]\\s*\\d/.test(t+$('srBody').innerHTML);closeDetail();return r}""")
+    check("가격 숨기기: 목록 · 상세 · 통계 · 검색 · 예산에 금액이 안 보임", [hid, pin("a1")], [False, "•••"])
+    press("autoplay"); press("budLeft"); press("recents"); pg.evaluate("document.querySelector('#basisSeg [data-b=paid]').click()")
+    pg.wait_for_timeout(300)
+    calls = pg.evaluate("window.__recents")
+    pg.reload(); pg.wait_for_function("window.__archLoaded===true", timeout=20000)
+    check("껐다 켜도 설정이 그대로", pg.evaluate("[...document.querySelectorAll('#settings [data-opt]')].map(x=>x.dataset.opt+':'+x.getAttribute('aria-checked')).concat(document.querySelector('#basisSeg [aria-pressed=true]').textContent)"),
+          ["krw:false", "budAlert:true", "budLeft:true", "autoplay:false", "hidePrice:true", "recents:false", "bkLock:false", "결제가"])
+    check("최근 앱 화면 가리기: 폰에 켬 · 끔을 알려주고 다시 켤 때도 고른 대로", [calls, pg.evaluate("window.__recents")], [[True, False], [False]])
+    press("hidePrice")
+    slide = pg.evaluate("async()=>{const a=idx;await new Promise(r=>setTimeout(r,6600));const off=idx===a;setOpt('autoplay',true);await new Promise(r=>setTimeout(r,6600));return [off,idx!==a]}")
+    check("사진 자동 넘김: 끄면 멈추고 켜면 넘어감", slide, [True, True])
+    left = pg.evaluate("""()=>{const o=document.getElementById('ob');if(o)o.hidden=true;openRec();const arc=$('budLeft').hidden;setKind('wish');const a=$('budLeft').textContent;$('fPrice').value='250,000';renderBudLeft();const b=$('budLeft').textContent;setOpt('budLeft',false);renderBudLeft();const c=$('budLeft').hidden;closeRec();return [arc,a,b,c]}""")
+    check("위시 담을 때 남은 예산", left, [True, "이번 달 남은 예산 ₩200,000", "이번 달 남은 예산 ₩200,000 · 이 옷을 사면 ₩50,000 넘어요", True])
+    warn = pg.evaluate("""()=>{const seen=()=>{const n=document.getElementById('notif'),r=n?n.textContent:'';if(n)n.remove();return r.includes('예산을 넘었어요')};const add=(id,p)=>{ITEMS.push({id,kind:'arc',c:'top',name:id,price:p,date:today()});renderPins();return seen()};
+      const r=[add('b1','₩10,000'),add('b2','₩250,000'),add('b3','₩1,000')];ITEMS.splice(ITEMS.findIndex(x=>x.id==='b2'),1);renderPins();setOpt('budAlert',false);r.push(add('b4','₩250,000'));setOpt('budAlert',true);r.push(seen());return r}""")
+    check("예산 알림: 넘을 때 한 번만 · 꺼 두면 안 뜨고 · 켜면 뜸", warn, [False, True, False, False, True])
+    basis = pg.evaluate("""async()=>{const H=(n,x)=>'<html><head><meta property="og:title" content="'+n+'"><meta property="product:price:amount" content="80000"><meta property="product:price:currency" content="KRW"></head><body>'+x+'</body></html>';
+      const S=window.__shop;S['https://ba.test/robots.txt']='User-agent: *\\nAllow: /';S['https://ba.test/p/1']=H('시험 셔츠','<div class="price"><span class="consumer">100,000원</span></div><ul class="relate_list"><li><span class="consumer">555,000원</span></li></ul>');S['https://ba.test/p/2']=H('시험 니트','<ul class="relate_list"><li><span class="consumer">555,000원</span></li></ul>');
+      S['https://ba.test/p/3']=H('시험 바지','<meta property="product:sale_price:amount" content="60000">');
+      const fill=async b=>{setOpt('basis',b);openRec();$('fLink').value='https://ba.test/p/'+(b==='list'?1:3);await window.__archiveRealFetch();const v=$('fPrice').value;closeRec();return v};const filled=[await fill('list'),await fill('paid')];
+      const L=async u=>{const P=await window.archiveReadProduct(u);return [P.price,P.list]};const r=[await L('https://ba.test/p/1'),await L('https://ba.test/p/2')];
+      const save=n=>{openRec();const l=$('priceLbl').textContent;$('fName').value=n;document.querySelector('#cats button[data-c=top]').click();$('fPrice').value='10,000';$('recSave').click();const it=ITEMS[0];openDetail(it.id);const s=document.querySelector('.dprice small').textContent;closeDetail();return [l,it.priceBasis,s]};
+      r.push(save('결제가 옷'));setOpt('basis','list');r.push(save('정가 옷'));openDetail('a1');r.push(document.querySelector('.dprice small').textContent);closeDetail();setOpt('basis','paid');openDetail('w1');document.querySelector('#dtBody [data-pk=arc]').click();r.push(ITEMS.find(x=>x.id==='w1').priceBasis,filled);closeDetail();return r}""")
+    check("가격 기록 기준: 새 옷에 정가/결제가로 적히고 예전 옷은 그대로 · 할인 전 가격은 그 상품 것만 읽음", basis,
+          [[80000, 100000], [80000, None], ["가격 (결제가)", "paid", "결제가"], ["가격 (정가)", "list", "정가"], "정가", "paid", ["100,000", "60,000"]])
+    cx.close()
+
+    # 백업 파일 암호: 진짜 파일을 만들어서 다시 불러와요 (PC 브라우저처럼)
+    def pc():
+        c = b.new_context(accept_downloads=True); g = c.new_page(); g.on("pageerror", lambda e: errs.append(str(e))); g.on("dialog", lambda d: d.dismiss())
+        g.route("**/*", lambda r: r.continue_() if r.request.url.startswith(("file:", "data:", "blob:")) else r.abort())
+        g.goto(INDEX); g.wait_for_function("window.__archLoaded===true", timeout=20000); g.evaluate("()=>{const o=document.getElementById('ob');if(o)o.hidden=true}"); return c, g
+
+    def save_file(g):
+        with g.expect_download() as d: g.evaluate("window.archiveExport()")
+        return pathlib.Path(d.value.path()).read_text(encoding="utf-8")
+
+    def ask(g, *pw):
+        g.wait_for_selector("#pwBox"); [g.locator("#pwBox input").nth(i).fill(x) for i, x in enumerate(pw)]; g.click("#pwBox .go")
+
+    def load_file(g, body):
+        with g.expect_file_chooser() as f: g.evaluate("()=>{window.archiveImport()}")
+        f.value.set_files({"name": "b.json", "mimeType": "application/json", "buffer": body.encode()})
+    has = "ITEMS.some(x=>x.id==='bk1'&&x.name==='비밀 코트')"
+    c1, g1 = pc()
+    g1.evaluate("async()=>{ITEMS.length=0;ITEMS.push({id:'bk1',kind:'arc',c:'outer',name:'비밀 코트',price:'₩1,000',date:'2026-01-01'});await archivePersist();setPanel(true)}")
+    lockb = "document.querySelector('#settings [data-opt=bkLock]')"
+    plain = save_file(g1)
+    g1.evaluate(lockb + ".click()"); g1.click("#pwBox .pwact button"); cancel = g1.evaluate("opts.bkLock")
+    g1.evaluate(lockb + ".click()"); ask(g1, "short", "short"); short = g1.text_content("#pwBox .pwerr"); ask(g1, "시험용암호-1234", "시험용암호-9999"); differ = g1.text_content("#pwBox .pwerr")
+    ask(g1, "시험용암호-1234", "시험용암호-1234"); g1.wait_for_selector("#pwBox", state="detached"); g1.reload(); g1.wait_for_function("window.__archLoaded===true")
+    locked = save_file(g1)
+    kept = g1.evaluate("async()=>JSON.stringify(Object.entries(localStorage)).includes('시험용암호')")
+    check("백업 암호: 정해야 켜지고 · 껐다 켜도 켜져 있고 · 파일에 내용이 안 보이고 · 암호 글자는 저장 안 함",
+          ["비밀 코트" in plain, cancel, short, differ, g1.evaluate(lockb + ".getAttribute('aria-checked')"), "비밀 코트" in locked, json.loads(locked).get("items"), kept],
+          [True, False, "8자 이상으로 정해 주세요", "두 암호가 서로 달라요", "true", False, None, False])
+    c2, g2 = pc()
+    load_file(g2, locked); ask(g2, "틀린암호-0000"); g2.wait_for_function("document.querySelector('#pwBox .pwerr').textContent.includes('달라')||document.querySelector('#pwBox .pwerr').textContent.includes('다르')"); wrong = g2.evaluate(has)
+    ask(g2, "시험용암호-1234"); g2.wait_for_function(has, timeout=15000)
+    c3, g3 = pc(); load_file(g3, plain); g3.wait_for_function(has, timeout=15000)
+    check("백업 암호: 다른 기기에서 틀린 암호로는 안 열리고 맞는 암호로 열림 · 안 잠근 예전 파일도 그대로 열림", [wrong, g2.evaluate(has), g3.evaluate(has)], [False, True, True])
+    g1.evaluate("()=>new Promise(r=>{const q=indexedDB.open('archive');q.onsuccess=()=>{const t=q.result.transaction('meta','readwrite');t.objectStore('meta').delete('bkkey');t.oncomplete=()=>{q.result.close();r()}}})")
+    made = []; g1.on("download", lambda d: made.append(1)); g1.evaluate("window.archiveExport()"); g1.wait_for_timeout(400)
+    check("백업 암호: 잠그지 못하면 안 잠긴 파일을 만들지 않음", [made, "잠그지 못해서" in g1.text_content("#toast")], [[], True])
+    for c in (c1, c2, c3): c.close()
+
+
 def run():
     with sync_playwright() as p:
         b = p.chromium.launch()
@@ -905,6 +991,7 @@ def run():
         check("목록에는 짧은 사진 주소만: 사진은 그대로 보이고 · 저장된 사진은 안 바뀌고 · 바꾼 사진의 옛 주소는 치움", sh, ["blob:", 40, True, True, True, 40, 0, "https://x.test/a.jpg", True, 0])
         pg.close()
 
+        settings_tests(b, errs)
         check("화면 스크립트 오류 없음", errs, [])
         b.close()
 

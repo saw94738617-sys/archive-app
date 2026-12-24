@@ -32,7 +32,9 @@ public class MainActivity extends BridgeActivity implements ModifiedMainActivity
         registerPlugin(ArchiveBioPlugin.class);
         registerPlugin(ArchiveOcrPlugin.class);
         registerPlugin(ArchiveGAuthPlugin.class);
+        registerPlugin(ArchiveScreenPlugin.class);
         super.onCreate(savedInstanceState);
+        ArchiveScreenPlugin.apply(this, ArchiveScreenPlugin.saved(this));
         rememberOpen(getIntent());
         addOnNewIntentListener(this::rememberOpen);
         try {

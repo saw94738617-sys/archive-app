@@ -894,6 +894,19 @@ a.row{text-decoration:none;color:inherit}
 .budget{padding:4px 14px 14px;border-bottom:1px solid #eee7d6}
 .budget .track{height:8px;border-radius:999px;background:#efe9da;overflow:hidden}
 .budget .track i{display:block;height:100%;width:0%;background:var(--orange)}
+.budget .track i.over{background:#c0392b}
+.budleft{margin:6px 2px 0;font-size:12px;color:var(--muted)}
+.budleft.over{color:#c0392b;font-weight:700}
+/* 가격 숨기기: 판매처 · 비교 결과처럼 따로 그리는 가격 칸 */
+body.noprice .srow .sp,body.noprice .altp{-webkit-text-security:disc}
+.pwbox{position:absolute;inset:0;z-index:98;background:rgba(15,22,38,.55);display:grid;place-items:center;padding:20px}
+.pwcard{width:100%;max-width:360px;background:var(--cream);color:var(--indigo);border-radius:16px;padding:18px}
+.pwcard b{font-size:16px}.pwcard p{font-size:12.5px;line-height:1.55;margin:8px 0 12px;color:var(--muted)}
+.pwcard input{width:100%;box-sizing:border-box;margin-bottom:8px;padding:12px;border:1px solid #cfc6b0;border-radius:10px;background:var(--paper);color:inherit;font-size:16px}
+.pwcard .pwerr{color:#c0392b;min-height:1.5em;margin:0 0 8px}
+.pwcard .pwact{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pwcard button{border:0;border-radius:10px;padding:12px;font-weight:700;font-size:14px;background:#e6decb;color:#1f2a44}
+.pwcard button.go{background:var(--indigo);color:var(--cream)}
 .budget p{margin:6px 0 0;font-size:11.5px;color:var(--muted);font-family:var(--mono)}
 .ver{text-align:center;margin-top:24px;font-family:var(--mono);font-size:10.5px;color:var(--muted);line-height:1.7}
 @media (prefers-reduced-motion:reduce){.settings{transition:none}}
@@ -1024,18 +1037,18 @@ a.row{text-decoration:none;color:inherit}
       </div></div>
 
       <div class="sg"><h3>기록</h3><div class="card2">
-        <div class="row"><span class="lb">가격 기록 기준<small>할인가 말고 정가로 남길지 정해요</small></span><div class="seg" data-seg><button type="button" aria-pressed="true">정가</button><button type="button" aria-pressed="false">결제가</button></div></div>
+        <div class="row"><span class="lb">가격 기록 기준<small>할인가 말고 정가로 남길지 정해요</small></span><div class="seg" data-seg id="basisSeg"><button type="button" data-b="list" aria-pressed="true">정가</button><button type="button" data-b="paid" aria-pressed="false">결제가</button></div></div>
         <div class="row rowcol"><span class="lb">쓰는 통화 · 나라<small>고른 나라의 사이즈 표기도 같이 쓸 수 있어요</small></span><div class="curs" id="curs"><button type="button" data-cc="KR" aria-pressed="true">₩ 한국</button><button type="button" data-cc="JP" aria-pressed="true">¥ 일본</button><button type="button" data-cc="US" aria-pressed="true">$ 미국</button><button type="button" data-cc="EU" aria-pressed="false">€ 유럽</button><button type="button" data-cc="UK" aria-pressed="false">£ 영국</button></div></div>
         <div class="row"><span class="lb">사진 원본 화질로 저장<small id="hqSub">끄면 줄여서 저장해요 (용량 절약)</small></span><button class="sw" type="button" role="switch" aria-checked="false" id="swHQ" aria-label="사진 원본 화질로 저장"></button></div>
-        <div class="row"><span class="lb">엔화·달러는 원화로 바꿔 보기<small>해외에서 산 옷도 원화로 합산해요</small></span><button class="sw" type="button" role="switch" aria-checked="true" aria-label="원화로 바꿔 보기"></button></div>
+        <div class="row"><span class="lb">엔화·달러는 원화로 바꿔 보기<small>해외에서 산 옷도 원화로 합산해요</small></span><button class="sw" type="button" role="switch" aria-checked="true" data-opt="krw" aria-label="원화로 바꿔 보기"></button></div>
         <button class="row" type="button" id="catEditBtn"><span class="lb">카테고리 편집<small>이름 바꾸기 · 추가 · 순서 바꾸기</small></span><span class="val" id="catEditVal"></span></button>
       </div></div>
 
       <div class="sg"><h3>예산</h3><div class="card2">
         <button class="row" type="button" id="budgetBtn"><span class="lb">한 달 옷 예산</span><span class="val" id="budgetVal">₩300,000</span></button>
-        <div class="budget"><div class="track"><i></i></div><p id="budgetText">이번 달 ₩0 / ₩300,000 · 0%</p></div>
-        <div class="row"><span class="lb">예산 넘으면 알려주기</span><button class="sw" type="button" role="switch" aria-checked="true" aria-label="예산 알림"></button></div>
-        <div class="row"><span class="lb">위시 담을 때 남은 예산 보여주기</span><button class="sw" type="button" role="switch" aria-checked="false" aria-label="남은 예산 보여주기"></button></div>
+        <div class="budget"><div class="track"><i id="budgetBar"></i></div><p id="budgetText">이번 달 ₩0 / ₩300,000 · 0%</p></div>
+        <div class="row"><span class="lb">예산 넘으면 알려주기</span><button class="sw" type="button" role="switch" aria-checked="true" data-opt="budAlert" aria-label="예산 알림"></button></div>
+        <div class="row"><span class="lb">위시 담을 때 남은 예산 보여주기</span><button class="sw" type="button" role="switch" aria-checked="false" data-opt="budLeft" aria-label="남은 예산 보여주기"></button></div>
       </div></div>
 
       <div class="sg"><h3>화면</h3><div class="card2">
@@ -1044,9 +1057,9 @@ a.row{text-decoration:none;color:inherit}
         <div class="heroPick" id="heroPick" aria-label="첫 화면 사진"></div>
         <p class="hpnote">사진을 누르면 첫 화면에서 보이는 위치를 바꿀 수 있어요 · ✕로 빼기</p>
         <div class="row"><span class="lb">배경 지우기 (실험)<small id="cutSub">끄면 쇼핑몰 원래 사진 그대로 보여요</small></span><button class="sw" type="button" role="switch" aria-checked="false" id="swCut" aria-label="배경 지우기"></button></div>
-        <div class="row"><span class="lb">첫 화면 사진 자동 넘김</span><button class="sw" type="button" role="switch" aria-checked="true" aria-label="사진 자동 넘김"></button></div>
+        <div class="row"><span class="lb">첫 화면 사진 자동 넘김</span><button class="sw" type="button" role="switch" aria-checked="true" data-opt="autoplay" aria-label="사진 자동 넘김"></button></div>
         <div class="row"><span class="lb">한 줄에 보는 개수<small>목록 위 버튼으로도 바꿀 수 있어요</small></span><div class="seg" data-seg id="setCols"><button type="button" data-n="1" aria-pressed="false">1개</button><button type="button" data-n="2" aria-pressed="true">2개</button><button type="button" data-n="3" aria-pressed="false">3개</button><button type="button" data-n="4" aria-pressed="false">4개</button></div></div>
-        <div class="row"><span class="lb">가격 숨기기<small>다른 사람에게 보여줄 때</small></span><button class="sw" type="button" role="switch" aria-checked="false" aria-label="가격 숨기기"></button></div>
+        <div class="row"><span class="lb">가격 숨기기<small>다른 사람에게 보여줄 때</small></span><button class="sw" type="button" role="switch" aria-checked="false" data-opt="hidePrice" aria-label="가격 숨기기"></button></div>
         <button class="row" type="button" id="gdAgain"><span class="lb">사용 가이드<small>기록 · 위시 순위 · 메뉴 · 사이즈 · 알림 · 백업</small></span><span class="val"></span></button>
         <button class="row" type="button" id="obAgain"><span class="lb">처음 시작 화면 다시 보기<small>시작 방법 · 내 사이즈 · 알림</small></span><span class="val"></span></button>
       </div></div>
@@ -1064,8 +1077,8 @@ a.row{text-decoration:none;color:inherit}
         <div class="row"><span class="lb">앱 잠금<small>앱을 열 때 지문이나 비밀번호 확인</small></span><button class="sw" type="button" role="switch" aria-checked="false" id="swAppLock" aria-label="앱 잠금"></button></div>
         <div class="row"><span class="lb">설정 잠금<small>설정은 나만 바꿀 수 있게, 열 때마다 확인</small></span><button class="sw" type="button" role="switch" aria-checked="false" id="swSetLock" aria-label="설정 잠금"></button></div>
         <button class="row" type="button" id="pinChange"><span class="lb">비밀번호 바꾸기<small>숫자 4자리</small></span><span class="val" id="pinState">없음</span></button>
-        <div class="row"><span class="lb">최근 앱 화면에서 가리기<small>앱 전환할 때 내용이 안 보이게</small></span><button class="sw" type="button" role="switch" aria-checked="true" aria-label="최근 앱 화면에서 가리기"></button></div>
-        <div class="row"><span class="lb">백업 파일 암호 걸기<small>백업 파일을 다른 사람이 열 수 없게</small></span><button class="sw" type="button" role="switch" aria-checked="true" aria-label="백업 파일 암호"></button></div>
+        <div class="row"><span class="lb">최근 앱 화면에서 가리기<small><span id="recentsSub">앱 전환할 때 내용이 안 보이게</span></small></span><button class="sw" type="button" role="switch" aria-checked="true" data-opt="recents" aria-label="최근 앱 화면에서 가리기"></button></div>
+        <div class="row"><span class="lb">백업 파일 암호 걸기<small>직접 만드는 백업 파일을 암호로 잠가요 · 드라이브 동기화는 그대로예요</small></span><button class="sw" type="button" role="switch" aria-checked="false" data-opt="bkLock" aria-label="백업 파일 암호"></button></div>
       </div></div>
 
       <div class="sg" id="devGroup" hidden><h3>개발자</h3><div class="card2">
@@ -1119,7 +1132,8 @@ a.row{text-decoration:none;color:inherit}
         <div class="chips" id="cats"></div><div class="chips subchips" id="subcats" hidden></div></div>
 
       <div class="fld"><label for="fPrice" id="priceLbl">가격 (정가)</label>
-        <div class="price"><input id="fPrice" inputmode="numeric" placeholder="0"><div class="seg" data-seg id="cur"><button type="button" aria-pressed="true">₩</button><button type="button" aria-pressed="false">¥</button><button type="button" aria-pressed="false">$</button></div></div></div>
+        <div class="price"><input id="fPrice" inputmode="numeric" placeholder="0"><div class="seg" data-seg id="cur"><button type="button" aria-pressed="true">₩</button><button type="button" aria-pressed="false">¥</button><button type="button" aria-pressed="false">$</button></div></div>
+        <p class="budleft" id="budLeft" hidden></p></div>
 
       <div class="two only-arc">
         <div class="fld"><label for="fDate">구매일</label><input id="fDate" type="date"></div>
@@ -1192,6 +1206,19 @@ a.row{text-decoration:none;color:inherit}
 </div></div>
 <script>
 const $=id=>document.getElementById(id);
+/* 이 기기의 화면 · 기록 설정 (테마 · 잠금처럼 기기마다 따로 저장) */
+const opts={basis:"list",krw:true,budAlert:true,budLeft:false,autoplay:true,hidePrice:false,recents:true,bkLock:false};
+try{const o=JSON.parse(localStorage.getItem("archive-opts")||"{}");for(const k in opts)if(typeof o[k]===typeof opts[k])opts[k]=o[k]}catch(e){}
+function saveOpts(){try{localStorage.setItem("archive-opts",JSON.stringify(opts))}catch(e){}}
+function paintOpts(){document.querySelectorAll("#settings [data-opt]").forEach(b=>b.setAttribute("aria-checked",opts[b.dataset.opt]));
+  document.querySelectorAll("#basisSeg button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.b===opts.basis));document.body.classList.toggle("noprice",opts.hidePrice)}
+paintOpts();
+/* 바꾼 설정을 저장하고 바로 화면에 반영 */
+function setOpt(k,v){opts[k]=v;saveOpts();paintOpts();
+  if(k==="krw"||k==="hidePrice"){renderPins();renderSettings();if($("srInput").value)renderSearch()}
+  if(k==="krw"&&v&&window.archiveFx)window.archiveFx.warm();
+  if(k==="budAlert"&&v)budgetTick();
+  if(k==="recents"&&window.archiveRecents)window.archiveRecents(v)}
 $("app").addEventListener("scroll",e=>{e.currentTarget.scrollLeft=0;e.currentTarget.scrollTop=0});
 const app=$("app"),scroller=$("catView"),topbar=$("topbar"),menuBtn=$("menuBtn");
 function showCat(){$("home").hidden=true;scroller.hidden=false;scroller.scrollTop=0;topbar.classList.add("solid")}
@@ -1208,7 +1235,7 @@ function show(i){
   bars.forEach((b,j)=>{b.classList.remove("on");void b.offsetWidth;b.classList.toggle("on",j===i)});
   $("caption").textContent=caps[i];
 }
-setInterval(()=>{if(slides.length<2)return;idx=(idx+1)%slides.length;show(idx)},6000);
+setInterval(()=>{if(slides.length<2||!opts.autoplay)return;idx=(idx+1)%slides.length;show(idx)},6000);
 
 /* 스크롤하면 상단 바에 배경 */
 
@@ -1262,11 +1289,14 @@ $("drawer").addEventListener("click",e=>{
   showCat();
 });
 const sets=$("settings");
-function setPanel(o){sets.classList.toggle("on",o);sets.setAttribute("aria-hidden",!o);if(o)$("setBack").focus()}
+function setPanel(o){sets.classList.toggle("on",o);sets.setAttribute("aria-hidden",!o);if(o)renderBudget();if(o)$("setBack").focus()}
 $("openSet").onclick=()=>{setMenu(false);const go=()=>setTimeout(()=>setPanel(true),120);if(typeof needSetLock==="function"&&needSetLock())askPin("verify","설정을 열려면 비밀번호를 입력하세요",go);else go()};
 $("setBack").onclick=()=>setPanel(false);
 sets.addEventListener("click",e=>{
-  const sw=e.target.closest(".sw");if(sw){sw.setAttribute("aria-checked",sw.getAttribute("aria-checked")!=="true");return}
+  const sw=e.target.closest(".sw");if(sw&&sw.dataset.opt==="bkLock"){window.archiveBkLock(!opts.bkLock);return}
+  if(sw&&sw.dataset.opt){setOpt(sw.dataset.opt,!opts[sw.dataset.opt]);return}
+  const bs=e.target.closest("#basisSeg button");if(bs){setOpt("basis",bs.dataset.b);return}
+  if(sw){sw.setAttribute("aria-checked",sw.getAttribute("aria-checked")!=="true");return}
   const sb=e.target.closest("[data-seg] button");if(sb){sb.parentElement.querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===sb))}
 });
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&sets.classList.contains("on"))setPanel(false)});
@@ -1276,9 +1306,20 @@ const rec=$("rec");let recKind="arc",recCat="",recPhotoUrl="";
 /* 링크는 http · https만 (javascript: 같은 주소가 기록에 섞여도 눌러서 실행되지 않게) */
 function safeHref(u){u=String(u||"").trim();return /^https?:\/\//i.test(u)?u:"#"}
 function toast(t,ms){const el=$("toast");el.textContent=t;el.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>el.hidden=true,ms||2400)}
+/* 암호를 묻는 창. check가 글자를 돌려주면 그대로 보여주고, 빈 글자면 닫아요. 닫히면 true, 취소하면 false */
+function askSecret({title,note,twice,check}){return new Promise(done=>{const w=document.createElement("div");w.className="pwbox";w.id="pwBox";
+  w.innerHTML=`<form class="pwcard"><b>${escH(title)}</b><p>${escH(note)}</p><input type="password" autocomplete="off" aria-label="암호" placeholder="암호">${twice?'<input type="password" autocomplete="off" aria-label="암호 한 번 더" placeholder="한 번 더">':""}<p class="pwerr" aria-live="polite"></p><div class="pwact"><button type="button">취소</button><button class="go" type="submit">확인</button></div></form>`;
+  const f=w.firstChild,I=[...f.querySelectorAll("input")],er=f.querySelector(".pwerr"),go=f.querySelector(".go");const end=v=>{w.remove();done(v)};
+  w.cancel=()=>{if(!go.disabled)end(false)};f.querySelector(".pwact button").onclick=w.cancel;
+  f.onsubmit=async e=>{e.preventDefault();if(go.disabled)return;const v=I[0].value;if(twice&&v.length<8){er.textContent="8자 이상으로 정해 주세요";return}if(twice&&v!==I[1].value){er.textContent="두 암호가 서로 달라요";return}if(!v)return;
+    go.disabled=true;er.textContent="확인 중…";let m="";try{m=await check(v)}catch(x){m="문제가 생겼어요 · 다시 해 주세요"}go.disabled=false;if(m)er.textContent=m;else end(true)};
+  $("app").appendChild(w);I[0].focus()})}
 function today(){const d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,10)}
-let editingId=null,recPhotoCleared=false;
-function openRec(){editingId=null;recPhotoCleared=false;window.__pickOrig=null;window.__receipt=null;window.__findOff=null;window.__shotPhoto=null;window.__chartTried=window.__chartFail=false;
+let editingId=null,recPhotoCleared=false,recBasis="list";
+/* 이 기록의 가격이 정가인지 결제가인지 (새 기록은 설정대로 · 주문 캡처는 늘 결제가) */
+const basisName=b=>b==="paid"?"결제가":"정가";
+function setRecBasis(b){recBasis=b==="paid"?"paid":"list";if(recKind==="arc")$("priceLbl").textContent=`가격 (${basisName(recBasis)})`}
+function openRec(){editingId=null;recBasis=opts.basis;recPhotoCleared=false;window.__pickOrig=null;window.__receipt=null;window.__findOff=null;window.__shotPhoto=null;window.__chartTried=window.__chartFail=false;
   if(window.__curWas){setCur(window.__curWas);window.__curWas=""}
   $("recForm").reset();recCat="";recPhotoUrl="";catTried="";$("recErr").textContent="";
   document.querySelectorAll("#cats button").forEach(b=>b.setAttribute("aria-pressed","false"));$("subcats").hidden=true;$("subcats").innerHTML="";recSub="";
@@ -1292,7 +1333,7 @@ function setKind(k){
   document.querySelectorAll("#kind button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.k===k));
   document.querySelectorAll(".only-arc").forEach(x=>x.hidden=k!=="arc");
   document.querySelectorAll(".only-wish").forEach(x=>x.hidden=k!=="wish");
-  $("priceLbl").textContent=k==="arc"?"가격 (정가)":"예상 가격";
+  $("priceLbl").textContent=k==="arc"?`가격 (${basisName(recBasis)})`:"예상 가격";renderBudLeft();
   $("recSave").textContent=k==="arc"?"아카이브에 저장":"위시에 담기";
   $("recSave").classList.toggle("wish",k==="wish");
   rec.querySelector(".sbar h2").textContent=k==="arc"?"새 옷 기록":"위시에 담기";
@@ -1324,7 +1365,7 @@ function autoCat(){if(recCat)return;const nm=($("fName").value||"").trim();if(!n
   let sb=null;for(const [sid,re] of g[2]){sb=document.querySelector(`#subcats button[data-s="${sid}"]`);if(sb&&re.test(nm))break;sb=null}
   if(!sb)sb=[...document.querySelectorAll("#subcats button[data-s]")].find(b=>{const t=b.textContent.trim();return t.length>=2&&nm.includes(t)})||null;
   if(sb)sb.click()}
-setInterval(()=>{if(rec.getAttribute("aria-hidden")!=="true")autoCat()},800);
+setInterval(()=>{if(rec.getAttribute("aria-hidden")!=="true"){autoCat();renderBudLeft()}},800);
 $("fName").addEventListener("change",autoCat);
 rec.addEventListener("click",e=>{const sb=e.target.closest("[data-seg] button");if(sb)sb.parentElement.querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===sb))});
 $("recPhoto").addEventListener("change",e=>{
@@ -1404,6 +1445,7 @@ $("recSave").onclick=()=>{
     photo:recPhotoUrl||(old&&!recPhotoCleared?old.photo:""),photos:recExtra.slice(),chart:recChart&&recChart.rows.some(r=>r.slice(1).some(Boolean))?JSON.parse(JSON.stringify(recChart)):null,chartImg:recChartImg||"",chartNote:old&&old.chartNote||"",mySize:old&&old.mySize||"",care:old&&old.care||[],alert:old&&old.alert||null,ar:old?old.ar:"4/5",sellers:recSellers.map(x=>({...x}))};
   /* 이 화면에 없는 칸(주문 캡처 · 원래 사진 보기 · 칸별 시각 등)은 수정해도 그대로 */
   if(old)for(const k in old)if(!(k in it))it[k]=old[k];
+  if(recKind==="arc"&&(!old||old.priceBasis||old.kind!=="arc"))it.priceBasis=recBasis;
   /* 사진을 바꿨으면 예전 사진에서 만든 것(배경 지운 사진 · 캡처 표시)은 버려요 */
   if(old&&it.photo!==old.photo){delete it.cut;delete it.cutOf;delete it.photoIsShot}
   if(window.__receipt){it.receipt=window.__receipt;window.__receipt=null}
@@ -1477,8 +1519,24 @@ function renderSettings(){
   ["shoes","top","bottom"].forEach(k=>$("szv-"+k).textContent=sizeLabel(k));
   document.querySelectorAll("#curs button").forEach(b=>b.setAttribute("aria-pressed",curs.includes(b.dataset.cc)));
   $("catEditVal").textContent=CATS.length+"개 · 세부 "+CATS.reduce((n,c)=>n+c.subs.length,0)+"개";
-  const won="₩"+budget.toLocaleString("ko-KR");$("budgetVal").textContent=won;$("budgetText").textContent="이번 달 ₩0 / "+won+" · 0%";
+  renderBudget();
 }
+/* 이번 달에 산 옷(아카이브 · 구매일이 이번 달) 합계. 지출 통계의 '이번 달'과 같은 계산이에요 */
+function monthSpent(){if(typeof ITEMS==="undefined"||typeof toKRW==="undefined")return 0;const ym=today().slice(0,7);
+  return ITEMS.reduce((n,it)=>n+(it.kind==="arc"&&String(it.date||"").slice(0,7)===ym?toKRW(it.price)||0:0),0)}
+const wonP=n=>opts.hidePrice?"₩•••":"₩"+Math.round(n).toLocaleString("ko-KR");
+function renderBudget(){const t=monthSpent(),pc=Math.round(t/budget*100);$("budgetVal").textContent=wonP(budget);
+  $("budgetText").textContent=`이번 달 ${wonP(t)} / ${wonP(budget)} · ${pc}%`;const b=$("budgetBar");b.style.width=Math.min(100,pc)+"%";b.classList.toggle("over",t>budget)}
+/* 위시에 담을 때: 이번 달 남은 예산 */
+function renderBudLeft(){const p=$("budLeft");if(!p)return;p.hidden=!(opts.budLeft&&recKind==="wish");if(p.hidden)return;
+  const left=budget-monthSpent(),pr=$("fPrice").value?toKRW(nowCur()+$("fPrice").value):0,after=left-(pr||0);
+  p.classList.toggle("over",after<0);
+  p.textContent=(left>=0?"이번 달 남은 예산 "+wonP(left):"이번 달 예산을 이미 "+wonP(-left)+" 넘었어요")+(pr&&left>=0?after>=0?" · 이 옷을 사면 "+wonP(after)+" 남아요":" · 이 옷을 사면 "+wonP(-after)+" 넘어요":"")}
+/* 예산을 넘으면 한 번만 알려줘요 (달이나 예산이 바뀌거나, 다시 예산 안으로 들어왔다가 넘으면 또 알려요) */
+function budgetTick(){renderBudget();if(!window.__archLoaded)return;const K="archive-budwarn",key=today().slice(0,7)+"|"+budget,t=monthSpent();
+  try{if(t<=budget){localStorage.removeItem(K);return}if(!opts.budAlert||localStorage.getItem(K)===key)return;
+    clearTimeout(budgetTick.t);if(!$("lock").hidden){budgetTick.t=setTimeout(budgetTick,3000);return}localStorage.setItem(K,key)}catch(e){return}
+  showNotif("이번 달 예산을 넘었어요",opts.hidePrice?"지출 통계에서 확인해 보세요":`${wonP(t)} 썼어요 · 예산보다 ${wonP(t-budget)} 많아요`);$("notif").onclick=()=>{$("notif").classList.remove("on");openStats()}}
 buildTree();buildChips();updateCounts();renderSettings();
 
 const ed=$("ed");let edDone=null;
@@ -1616,8 +1674,10 @@ function pinHTML(it){
       stk=`<em class="pst szwin">${win.map(k=>`<span class="w ${st(k)}${k===order[ci]?" me":""}">${escH(k)}${st(k)==="in"?" ✓":" 품절"}</span>`).join("")}</em>`}
     else stk=ins.length?`<em class="pst in sz-all">재고 ${ins.map(k=>escH(k)).join(" · ")}</em>`:`<em class="pst out">전부 품절</em>`}}
   if(!wish)stk=""; /* 아카이브(산 옷)는 사이즈 · 재고 없이 깔끔하게 */
-  return `<button class="pin" type="button" data-id="${escH(it.id)}" data-kind="${escH(it.kind)}" data-c="${escH(it.c)}" data-s="${escH(it.s||"")}">${ph}<div class="tx"><b>${escH((it.brand?it.brand+" ":"")+it.name)}</b><small>${sub}${it.alert&&(it.alert.restock||it.alert.price)?' <i class="alon">알림</i>':""}</small><span>${escH(it.price)}</span>${stk}</div></button>`;
+  return `<button class="pin" type="button" data-id="${escH(it.id)}" data-kind="${escH(it.kind)}" data-c="${escH(it.c)}" data-s="${escH(it.s||"")}">${ph}<div class="tx"><b>${escH((it.brand?it.brand+" ":"")+it.name)}</b><small>${sub}${it.alert&&(it.alert.restock||it.alert.price)?' <i class="alon">알림</i>':""}</small><span>${escH(priceText(it.price))}</span>${stk}</div></button>`;
 }
+/* 화면에 보이는 가격: 가격 숨기기 · 원화로 바꿔 보기 (저장된 가격은 그대로) */
+function priceText(p){p=String(p||"");if(!p)return"";if(opts.hidePrice)return"•••";if(!opts.krw||/^\s*₩/.test(p)||!window.archiveFx)return p;const n=window.archiveFx.toKrw(p);return n==null?p:"≈₩"+n.toLocaleString("ko-KR")}
 function prioNum(p){if(typeof p==="number")return p;if(p==="꼭 살 거")return 1;if(p==="고민 중")return 3;const n=parseInt(p,10);return n>=1&&n<=10?n:3}
 function renderPins(){
   const m=$("masonry");m.querySelectorAll(".pin:not(.add)").forEach(p=>p.remove());
@@ -1625,7 +1685,7 @@ function renderPins(){
   if(!$("prioDir")){m.insertAdjacentHTML("beforebegin",`<div class="priodir-wrap"><button type="button" id="prioDir" class="priodir"></button></div>`);$("prioDir").onclick=()=>{let d="asc";try{d=localStorage.getItem("archive-prio-dir")==="desc"?"asc":"desc";localStorage.setItem("archive-prio-dir",d)}catch(e){}renderPins();toast(d==="desc"?"위시를 낮은 순위부터 보여요":"위시를 1순위부터 보여요")}}
   $("prioDir").innerHTML=dir===1?"갖고 싶은 순위 · <b>1순위부터</b> ↓":"갖고 싶은 순위 · <b>낮은 순위부터</b> ↑";
   const ord=ITEMS.map((it,i)=>[it,i]).sort((a,b)=>{const pa=a[0].kind==="wish"?prioNum(a[0].priority):0,pb=b[0].kind==="wish"?prioNum(b[0].priority):0;const ci=it=>{const i=CATS.findIndex(c=>c.id===it.c);return i<0?99:i};return (pa-pb)*dir||ci(a[0])-ci(b[0])||a[1]-b[1]}).map(x=>x[0]);
-  m.insertAdjacentHTML("afterbegin",ord.map(pinHTML).join(""));shortClean();
+  m.insertAdjacentHTML("afterbegin",ord.map(pinHTML).join(""));shortClean();if(typeof toKRW!=="undefined")budgetTick();
   /* 지금 보는 화면(아카이브/위시 · 카테고리 · 브랜드)은 메뉴를 새로 그려도 기억해 둔 걸로 걸러요 → 위시 · 아카이브가 섞여 보이지 않게 */
   const on=document.querySelector(".drawer .mi.on[data-c]");const V=window.VIEW_SEL;
   if(on){const c=on.dataset.c,s=on.dataset.s,kd=on.dataset.kind;let n=0;m.querySelectorAll(".pin").forEach(p=>{const show=pinMatch(p,c,s,kd);p.hidden=!show;if(show&&p.dataset.c!=="add")n++});$("catCount").textContent=n+" PINS"}
@@ -1643,13 +1703,13 @@ function openDetail(id){
   const colorRow=it.color?`<div><dt>색상</dt><dd><button class="hexb" type="button" data-hex="${escH(it.color)}"><i style="background:${escH(it.color)}"></i>${escH(it.color)}</button></dd></div>`:"";
   const stLabel={in:"재고 있음",out:"품절",unk:"확인 필요"};
   const sell=(it.sellers||[]).length?`<div class="dsec"><div class="st-h"><h3>판매처 · 재고</h3><button class="st-ref" type="button" id="stRefresh">↻ 지금 확인</button></div>${window.archiveShortFixHTML?window.archiveShortFixHTML(it):""}<div class="dlist dsell">${it.sellers.slice().sort((a,b)=>(window.archiveIsOfficial&&window.archiveIsOfficial(it,b)?1:0)-(window.archiveIsOfficial&&window.archiveIsOfficial(it,a)?1:0)).map(s=>`<div class="srow2">
-      <a href="${escH(safeHref(s.url))}" target="_blank" rel="noopener noreferrer"><span>${s.star?"★ ":""}${escH(s.shop)}${window.archiveIsOfficial&&window.archiveIsOfficial(it,s)?' <i class="offb">공식몰</i>':""}</span><em>${escH(s.price||"")} ↗</em></a>
+      <a href="${escH(safeHref(s.url))}" target="_blank" rel="noopener noreferrer"><span>${s.star?"★ ":""}${escH(s.shop)}${window.archiveIsOfficial&&window.archiveIsOfficial(it,s)?' <i class="offb">공식몰</i>':""}</span><em>${escH(priceText(s.price))} ↗</em></a>
       ${s.stock?`<div class="stk">${Object.entries(s.stock).map(([sz,v])=>`<span class="sz ${v}${myNames.includes(sz)?" mine":""}" data-col="${escH(sz)}" title="${stLabel[v]}">${escH(sz)}<i>${v==="in"?"✓":v==="out"?"품절":"?"}</i></span>`).join("")}</div>
       <p class="stw">${s.warn?escH(s.warn)+" · ":""}${escH(s.checked||"")} 확인</p>`:""}${s.mto?`<p class="stw"><em class="mto-b">주문 제작</em> 재고 대신 주문 가능 여부로 봐요${s.closed?" · <b>지금 주문 마감</b>":""} <button type="button" class="mto-x" data-mto="${escH(s.url)}">해제</button></p>`:(!s.stock||!Object.keys(s.stock).length)?`<p class="stw"><button type="button" class="mto-x" data-mto="${escH(s.url)}">주문 제작으로 표시</button></p>`:""}</div>`).join("")}</div>${myNames.length&&(it.sellers||[]).some(s=>s.stock)?`<p class="mylegend"><b class="myk">□</b> 내 사이즈 (${escH(myNames.join(", "))})</p>`:""}</div>`:"";
   const rcpt=it.receipt&&!String(it.receipt).startsWith("idb:")?`<div class="dsec"><h3>주문 내역 캡처</h3><a class="rcpt" href="${escH(it.receipt)}" target="_blank" rel="noopener"><img loading="lazy" src="${escH(it.receipt)}" alt="주문 내역 캡처"></a><p class="stw">쇼핑몰 주문 기록이 사라져도 이 캡처가 남아요 · 내 기록에만 저장돼요</p></div>`:"";
   $("dtBody").innerHTML=`${(typeof galleryHTML==="function"&&galleryHTML(it))||`<div class="dphoto">${it.photo&&!String(it.photo).startsWith("idb:")?`<img src="${escH(it.photo)}" alt="${escH(it.name)}">`:`<div class="none">${phLabel(it,12)}</div>`}</div>`}
     <div class="dhead"><span class="dtag${wish?" wish":""}">${wish?"WISH":"ARCHIVE"}</span><h1>${escH(it.name)}</h1>${it.brand?`<div class="brand">${escH(it.brand)}</div>`:""}
-      ${it.price?`<div class="dprice"><button type="button" class="dcur" id="dtCur" aria-label="화폐 바꾸기">${escH(it.price)} <i>⇄</i></button><small>${wish?"예상 가격":"정가"}</small></div>`:""}</div>
+      ${it.price?`<div class="dprice"><button type="button" class="dcur" id="dtCur" aria-label="화폐 바꾸기" ${opts.hidePrice?"disabled":""}>${escH(priceText(it.price))}${opts.hidePrice?"":" <i>⇄</i>"}</button><small>${wish?"예상 가격":basisName(it.priceBasis)}${/^≈/.test(priceText(it.price))?" · 원래 "+escH(it.price):""}</small></div>`:""}</div>
     <div class="dsec"><h3>정보</h3><dl class="dlist" style="margin:0">${rows.map(r=>`<div><dt>${r[0]}</dt><dd>${escH(r[1])}</dd></div>`).join("")}${colorRow}</dl></div>
     ${sell}${rcpt}
     ${chartHTML(it)}
@@ -1677,11 +1737,11 @@ $("dtBody").addEventListener("click",async e=>{
   if(e.target.closest("#dtCutTog")){const it=ITEMS.find(x=>x.id===dtId);if(it){if(it.noCut)delete it.noCut;else it.noCut=true;it.upd=Date.now();if(typeof dtSave==="function")dtSave(it,it.noCut?"이 옷은 원래 사진으로 보여요":"배경 지운 사진으로 보여요");else{renderPins();openDetail(it.id)}}return}
   if(e.target.closest("#dtShotFill")){$("dtEdit").click();setTimeout(()=>{const f=$("shotFile");if(f)f.click();toast("상품 화면 캡처를 고르면 이름 · 가격 · 사진을 채워요")},80);return}
   if(e.target.closest("#dtRepick")){$("dtEdit").click();setTimeout(()=>{const b=$("repickBtn");if(b)b.click()},60);return}
-  if(e.target.closest("#dtBuy")){it.kind="arc";it.date=today();it.priority="";renderPins();updateCounts();openDetail(it.id);toast("아카이브로 옮겼어요 · 구매일과 실제 가격은 수정에서 바꿔주세요");return}
+  if(e.target.closest("#dtBuy")){it.kind="arc";it.date=today();it.priceBasis=opts.basis;it.priority="";renderPins();updateCounts();openDetail(it.id);toast("아카이브로 옮겼어요 · 구매일과 실제 가격은 수정에서 바꿔주세요");return}
 });
 $("dtEdit").onclick=()=>{
   const it=ITEMS.find(x=>x.id===dtId);if(!it)return;
-  openRec();editingId=it.id;setKind(it.kind);
+  openRec();editingId=it.id;recBasis=it.priceBasis||(it.kind==="arc"?"list":opts.basis);setKind(it.kind);
   window.__recOld={...it};window.__recBase=window.archiveFields?window.archiveFields(it):null;
   rec.querySelector(".sbar h2").textContent="기록 수정";
   $("fName").value=it.name;$("fBrand").value=it.brand||"";
@@ -1914,7 +1974,7 @@ function renderSearch(){
   const brands=[...BR.brands.map(b=>({...b,t:"brand"})),...BR.shops.map(s=>({...s,t:"shop"}))].filter(b=>norm([b.name,b.sub,...(b.aka||[])].join(" ")).includes(q));
   if(!items.length&&!brands.length){$("srBody").innerHTML=`<div class="srempty"><b>"${escH(raw)}" 결과가 없어요</b>다른 말로 찾아보거나, 위시 · 아카이브 필터를 전체로 바꿔보세요</div>`;return}
   $("srBody").innerHTML=(brands.length?`<div class="srsec"><h3>브랜드 · 편집샵</h3><div class="srres">${brands.map(b=>`<button class="srrow" type="button" data-b="${escH(b.id)}" data-t="${b.t}"><span class="bico">${escH(b.name.slice(0,1))}</span><span><b>${hl(b.name,raw)}</b><small>${b.t==="brand"?"브랜드":"편집샵"}${b.sub?" · "+escH(b.sub):""}</small></span><span class="pr">→</span></button>`).join("")}</div></div>`:"")
-    +(items.length?`<div class="srsec"><h3>옷 ${items.length}개</h3><div class="srres">${items.map(it=>`<button class="srrow" type="button" data-id="${escH(it.id)}"><span class="th">${it.photo?`<img src="${escH(it.photo)}" alt="">`:escH((it.brand||it.name).slice(0,6))}</span><span><b>${hl((it.brand?it.brand+" ":"")+it.name,raw)}</b><small>${hl([catLabel(it.c,it.s),it.size,it.shop].filter(Boolean).join(" · "),raw)}</small></span><span class="pr">${escH(it.price)}${it.kind==="wish"?"<i>WISH</i>":""}</span></button>`).join("")}</div></div>`:"");
+    +(items.length?`<div class="srsec"><h3>옷 ${items.length}개</h3><div class="srres">${items.map(it=>`<button class="srrow" type="button" data-id="${escH(it.id)}"><span class="th">${it.photo?`<img src="${escH(it.photo)}" alt="">`:escH((it.brand||it.name).slice(0,6))}</span><span><b>${hl((it.brand?it.brand+" ":"")+it.name,raw)}</b><small>${hl([catLabel(it.c,it.s),it.size,it.shop].filter(Boolean).join(" · "),raw)}</small></span><span class="pr">${escH(priceText(it.price))}${it.kind==="wish"?"<i>WISH</i>":""}</span></button>`).join("")}</div></div>`:"");
 }
 $("srInput").addEventListener("input",renderSearch);
 $("srInput").addEventListener("keydown",e=>{if(e.key==="Enter"){saveRecent($("srInput").value);$("srInput").blur()}});
@@ -2039,7 +2099,7 @@ buildHero();
 <script>
 /* ---------- 지출 통계 ---------- */
 let ST={view:"month",ym:null,example:false,sel:null};
-const toKRW=p=>{const m=String(p||"").match(/^₩\s*([\d,]+)/);return m?+m[1].replace(/,/g,""):null};
+const toKRW=p=>{const m=String(p||"").match(/^₩\s*([\d,]+)/);return m?+m[1].replace(/,/g,""):opts.krw&&window.archiveFx?window.archiveFx.toKrw(p):null};
 const won=n=>"₩"+Math.round(n).toLocaleString("ko-KR");
 const wonS=n=>n>=10000?(Math.round(n/1000)/10).toLocaleString("ko-KR")+"만":Math.round(n).toLocaleString("ko-KR");
 function exampleItems(){const base=[["shoes","derby",320000],["bottom","denim",218000],["top","shirt",129000],["outer","jacket",458000],["acc","bag",149000],["top","knit",168000],["bottom","chino",188000],["shoes","boots",520000],["acc","hat",58000],["top","tee",48000]];
@@ -2051,18 +2111,18 @@ function barChart(bars,{hiIdx=-1,h=150}={}){
   const W=340,pad={l:6,r:6,t:18,b:22},n=bars.length,cw=(W-pad.l-pad.r)/n,bw=Math.max(4,Math.min(26,cw*0.62)),max=Math.max(1,...bars.map(b=>b.v)),ih=h-pad.t-pad.b;
   const grid=[0.5,1].map(f=>`<line x1="${pad.l}" x2="${W-pad.r}" y1="${pad.t+ih*(1-f)}" y2="${pad.t+ih*(1-f)}" stroke="currentColor" stroke-opacity=".12" stroke-dasharray="2 3"/>`).join("");
   const mi=bars.reduce((a,b,i)=>b.v>bars[a].v?i:a,0);
-  return `<svg class="chart" viewBox="0 0 ${W} ${h}" role="img" aria-label="${escH(bars.map(b=>b.label+" "+won(b.v)).join(", "))}">${grid}
+  return `<svg class="chart" viewBox="0 0 ${W} ${h}" role="img" aria-label="${escH(bars.map(b=>b.label+" "+wonP(b.v)).join(", "))}">${grid}
    <line x1="${pad.l}" x2="${W-pad.r}" y1="${pad.t+ih}" y2="${pad.t+ih}" stroke="currentColor" stroke-opacity=".3"/>
    ${bars.map((b,i)=>{const x=pad.l+cw*i+(cw-bw)/2,bh=b.v?Math.max(3,ih*b.v/max):0,y=pad.t+ih-bh,hi=i===hiIdx;
      const r=Math.min(4,bw/2,bh);const path=bh?`M${x},${y+bh} V${y+r} Q${x},${y} ${x+r},${y} H${x+bw-r} Q${x+bw},${y} ${x+bw},${y+r} V${y+bh} Z`:"";
      return `<g class="bar" data-i="${i}"><rect x="${pad.l+cw*i}" y="${pad.t}" width="${cw}" height="${ih+pad.b}" fill="transparent"/>${path?`<path d="${path}" fill="${hi?"var(--orange)":"var(--indigo)"}" fill-opacity="${hi?1:.32}"/>`:""}
-       ${(i===mi&&b.v)||hi&&b.v?`<text x="${x+bw/2}" y="${y-5}" text-anchor="middle" font-size="9.5" font-family="var(--mono)" fill="currentColor">${wonS(b.v)}</text>`:""}
-       ${b.tick?`<text x="${x+bw/2}" y="${h-6}" text-anchor="middle" font-size="9.5" fill="currentColor" fill-opacity=".6">${escH(b.tick)}</text>`:""}<title>${escH(b.label)} ${won(b.v)}</title></g>`}).join("")}</svg>`;
+       ${(i===mi&&b.v)||hi&&b.v?`<text x="${x+bw/2}" y="${y-5}" text-anchor="middle" font-size="9.5" font-family="var(--mono)" fill="currentColor">${opts.hidePrice?"":wonS(b.v)}</text>`:""}
+       ${b.tick?`<text x="${x+bw/2}" y="${h-6}" text-anchor="middle" font-size="9.5" fill="currentColor" fill-opacity=".6">${escH(b.tick)}</text>`:""}<title>${escH(b.label)} ${wonP(b.v)}</title></g>`}).join("")}</svg>`;
 }
 function catBars(rows){const tot=rows.reduce((s,r)=>s+r.krw,0)||1;const by=CATS.map(c=>({n:c.name,v:rows.filter(r=>r.c===c.id).reduce((s,r)=>s+r.krw,0)})).filter(x=>x.v).sort((a,b)=>b.v-a.v);
-  if(!by.length)return"";return `<div class="stcard"><h3>카테고리별<span>${by.length}개</span></h3>${by.map(x=>`<div class="hb"><span>${escH(x.n)}</span><span class="t"><i style="width:${(x.v/by[0].v*100).toFixed(1)}%"></i></span><b>${won(x.v)} · ${Math.round(x.v/tot*100)}%</b></div>`).join("")}</div>`}
+  if(!by.length)return"";return `<div class="stcard"><h3>카테고리별<span>${by.length}개</span></h3>${by.map(x=>`<div class="hb"><span>${escH(x.n)}</span><span class="t"><i style="width:${(x.v/by[0].v*100).toFixed(1)}%"></i></span><b>${wonP(x.v)} · ${Math.round(x.v/tot*100)}%</b></div>`).join("")}</div>`}
 function itemList(rows,title){if(!rows.length)return"";const s=rows.slice().sort((a,b)=>b.date.localeCompare(a.date));
-  return `<div class="stcard"><h3>${title}<span>${s.length}개</span></h3>${s.slice(0,30).map(r=>`<button class="strow" type="button" ${ST.example?"":`data-id="${escH(r.id)}"`}><span class="th">${r.photo?`<img src="${escH(r.photo)}" alt="">`:escH((r.brand||r.name).slice(0,6))}</span><span><b>${escH((r.brand?r.brand+" ":"")+r.name)}</b><small>${escH(String(r.date||"").replace(/-/g,". "))} · ${escH(catLabel(r.c,r.s))}</small></span><em>${won(r.krw)}</em></button>`).join("")}${s.length>30?`<p class="stfoot">외 ${s.length-30}개</p>`:""}</div>`}
+  return `<div class="stcard"><h3>${title}<span>${s.length}개</span></h3>${s.slice(0,30).map(r=>`<button class="strow" type="button" ${ST.example?"":`data-id="${escH(r.id)}"`}><span class="th">${r.photo?`<img src="${escH(r.photo)}" alt="">`:escH((r.brand||r.name).slice(0,6))}</span><span><b>${escH((r.brand?r.brand+" ":"")+r.name)}</b><small>${escH(String(r.date||"").replace(/-/g,". "))} · ${escH(catLabel(r.c,r.s))}</small></span><em>${wonP(r.krw)}</em></button>`).join("")}${s.length>30?`<p class="stfoot">외 ${s.length-30}개</p>`:""}</div>`}
 function renderStats(){
   const {rows,undated,foreign}=dataset();const [cy,cm]=curYM();
   if(!ST.ym)ST.ym=[cy,cm];
@@ -2073,9 +2133,9 @@ function renderStats(){
     const [y,m]=ST.ym;const cur=rows.filter(r=>r.y===y&&r.m===m);const [py,pm]=m===1?[y-1,12]:[y,m-1];const prev=sum(rows.filter(r=>r.y===py&&r.m===pm));const t=sum(cur);
     const d=t-prev;const isNow=y===cy&&m===cm;
     html+=`<div class="stnav"><button type="button" data-nav="-1" aria-label="이전 달">‹</button><b>${y}년 ${m}월${ST.example?'<span class="exbadge">예시</span>':""}</b><button type="button" data-nav="1" aria-label="다음 달" ${isNow?"disabled":""}>›</button></div>
-      <div class="hero2"><small>${isNow?"이번 달":"이 달"} 쓴 돈</small><div class="num">${won(t)}</div>
-      <div class="meta"><span>산 옷 <b>${cur.length}</b>개</span><span>지난달 <b>${won(prev)}</b></span>${prev||t?`<span class="delta ${d>0?"d-up":"d-dn"}">${d===0?"지난달과 같아요":(d>0?"▲ ":"▼ ")+won(Math.abs(d))}</span>`:""}</div>
-      ${isNow?`<div class="bud"><div class="tr"><i class="${t>budget?"over":""}" style="width:${Math.min(100,t/budget*100)}%"></i></div><p>예산 ${won(budget)} 중 ${Math.round(t/budget*100)}% ${t>budget?"· 예산을 "+won(t-budget)+" 넘었어요":"· 남은 돈 "+won(budget-t)}</p></div>`:""}</div>`;
+      <div class="hero2"><small>${isNow?"이번 달":"이 달"} 쓴 돈</small><div class="num">${wonP(t)}</div>
+      <div class="meta"><span>산 옷 <b>${cur.length}</b>개</span><span>지난달 <b>${wonP(prev)}</b></span>${prev||t?`<span class="delta ${d>0?"d-up":"d-dn"}">${d===0?"지난달과 같아요":(d>0?"▲ ":"▼ ")+wonP(Math.abs(d))}</span>`:""}</div>
+      ${isNow?`<div class="bud"><div class="tr"><i class="${t>budget?"over":""}" style="width:${Math.min(100,t/budget*100)}%"></i></div><p>예산 ${wonP(budget)} 중 ${Math.round(t/budget*100)}% ${t>budget?"· 예산을 "+wonP(t-budget)+" 넘었어요":"· 남은 돈 "+wonP(budget-t)}</p></div>`:""}</div>`;
     for(let i=5;i>=0;i--){let yy=y,mm=m-i;while(mm<1){mm+=12;yy--}bars.push({label:`${yy}년 ${mm}월`,tick:mm+"월",v:sum(rows.filter(r=>r.y===yy&&r.m===mm))})}hi=5;chartTitle="최근 6개월";
     html+=`<div class="stcard"><h3>${chartTitle}<span>막대를 누르면 금액</span></h3>${barChart(bars,{hiIdx:hi})}<div class="readout" id="stRead"></div></div>`+catBars(cur)+itemList(cur,"이 달 산 옷");
     if(!cur.length)html+=`<div class="stcard"><p class="stempty">이 달에는 산 옷 기록이 없어요</p></div>`;
@@ -2091,20 +2151,21 @@ function renderStats(){
     const avgM=months?t/months:(ys.length?t/Math.max(1,(cy-ys[0])*12+cm):0);
     const top=sel.slice().sort((a,b)=>b.krw-a.krw)[0];
     const peak=bars.reduce((a,b)=>b.v>a.v?b:a,{v:0,label:"-"});
-    html+=`<div class="hero2"><small>${span} 쓴 돈${ST.example?'<span class="exbadge">예시</span>':""}</small><div class="num">${won(t)}</div>
-      <div class="meta"><span>산 옷 <b>${sel.length}</b>개</span><span>한 달 평균 <b>${won(avgM)}</b></span>${sel.length?`<span>한 벌 평균 <b>${won(t/sel.length)}</b></span>`:""}</div></div>
+    html+=`<div class="hero2"><small>${span} 쓴 돈${ST.example?'<span class="exbadge">예시</span>':""}</small><div class="num">${wonP(t)}</div>
+      <div class="meta"><span>산 옷 <b>${sel.length}</b>개</span><span>한 달 평균 <b>${wonP(avgM)}</b></span>${sel.length?`<span>한 벌 평균 <b>${wonP(t/sel.length)}</b></span>`:""}</div></div>
       <div class="stcard"><h3>${chartTitle}<span>${peak.v?"가장 많이 쓴 때 · "+escH(peak.label):""}</span></h3>${barChart(bars,{hiIdx:hi})}<div class="readout" id="stRead"></div></div>`
       +(top?itemList([top],"가장 비싸게 산 옷"):"")
       +catBars(sel)+itemList(sel,span+" 산 옷");
     if(!sel.length)html+=`<div class="stcard"><p class="stempty">이 기간에는 산 옷 기록이 없어요</p></div>`;
   }
-  const notes=[];if(undated.length)notes.push(`구매일이 없는 기록 ${undated.length}개(${won(sum(undated.map(r=>({krw:toKRW(r.price)}))))})는 통계에서 빠졌어요. 상세 → 수정에서 구매일을 넣으면 들어가요`);
-  if(foreign.length)notes.push(`엔화 · 달러로 적은 기록 ${foreign.length}개는 원화로 바꾸는 기능이 들어가면 합산돼요`);
+  const notes=[];if(undated.length)notes.push(`구매일이 없는 기록 ${undated.length}개(${wonP(sum(undated.map(r=>({krw:toKRW(r.price)}))))})는 통계에서 빠졌어요. 상세 → 수정에서 구매일을 넣으면 들어가요`);
+  if(foreign.length)notes.push(`다른 통화로 적은 기록 ${foreign.length}개는 합계에서 빠졌어요${opts.krw?"":" · 설정에서 '원화로 바꿔 보기'를 켜면 들어가요"}`);
+  {const n=rows.filter(r=>!/^\s*₩/.test(r.price)).length;if(n)notes.push(`다른 통화로 적은 기록 ${n}개는 환율로 바꾼 어림값이에요`)}
   notes.push("위시리스트는 산 옷이 아니라서 빠져요");
   html+=`<p class="stfoot">${notes.map(escH).join("<br>")}</p>
     <label class="exsw"><span>예시 데이터로 보기<small style="display:block;font-size:11px;color:var(--muted)">기록이 적을 때 화면이 어떻게 보일지 미리보기</small></span><button class="sw" type="button" role="switch" id="exSw" aria-checked="${ST.example}" aria-label="예시 데이터로 보기"></button></label>`;
   $("stBody").innerHTML=html;
-  $("stBody").querySelectorAll(".chart .bar").forEach(g=>g.addEventListener("click",()=>{const b=bars[+g.dataset.i];$("stRead").innerHTML=`<b>${escH(b.label)}</b> · ${won(b.v)}`}));
+  $("stBody").querySelectorAll(".chart .bar").forEach(g=>g.addEventListener("click",()=>{const b=bars[+g.dataset.i];$("stRead").innerHTML=`<b>${escH(b.label)}</b> · ${wonP(b.v)}`}));
 }
 $("stBody").addEventListener("click",e=>{
   const p=e.target.closest(".stp button");if(p){ST.view=p.dataset.v;renderStats();return}
@@ -2206,8 +2267,8 @@ function alertHTML(it){if(it.kind!=="wish")return"";const a=it.alert||{};const m
   const can=hasStock&&my.length,pn=priceNum(it.price);
   return `<div class="dsec"><h3>알림</h3><div class="card2">
     <div class="row"><span class="lb">${my.length?escH(my[0])+" ":"내 사이즈 "}재입고 알림<small>${rs}</small></span><button class="sw" type="button" role="switch" data-al="restock" aria-checked="${!!(a.restock&&can)}" ${can?"":"disabled"} aria-label="재입고 알림"></button></div>
-    <div class="row"><span class="lb">가격 내려가면 알림<small>${pn?`지금 ${escH(it.price)}${a.target?` · 목표 ₩${(+a.target).toLocaleString("ko-KR")} 이하가 되면 알려줘요`:" · 조금이라도 내려가면 알려줘요"}`:"가격 정보가 없어요"}</small></span><button class="sw" type="button" role="switch" data-al="price" aria-checked="${!!a.price}" aria-label="가격 알림"></button></div>
-    ${a.price?`<button type="button" class="row" data-target><span class="lb">목표 가격<small>비워두면 조금만 내려가도 알려줘요</small></span><span class="val">${a.target?"₩"+(+a.target).toLocaleString("ko-KR"):"없음"}</span></button>`:""}
+    <div class="row"><span class="lb">가격 내려가면 알림<small>${pn?`지금 ${opts.hidePrice?"•••":escH(it.price)}${a.target?` · 목표 ${wonP(+a.target)} 이하가 되면 알려줘요`:" · 조금이라도 내려가면 알려줘요"}`:"가격 정보가 없어요"}</small></span><button class="sw" type="button" role="switch" data-al="price" aria-checked="${!!a.price}" aria-label="가격 알림"></button></div>
+    ${a.price?`<button type="button" class="row" data-target><span class="lb">목표 가격<small>비워두면 조금만 내려가도 알려줘요</small></span><span class="val">${a.target?wonP(+a.target):"없음"}</span></button>`:""}
   </div><p class="mylegend">앱이 꺼져 있어도 ${({1:"하루 1번",3:"하루 3번",6:"하루 6번"})[alertCfg.freq]} 판매처를 확인해서 폰 알림으로 알려줘요 · 주기는 설정 › 알림에서 바꿔요</p></div>`}
 
 /* 관리·수선 */
@@ -2253,7 +2314,7 @@ $("alList").onclick=()=>{const L=ITEMS.filter(x=>x.kind==="wish"&&x.alert&&(x.al
   openEd("알림 켠 옷",()=>{$("edBody").innerHTML=L.length?`<div class="card2">${L.map(x=>`<button type="button" class="row" data-go="${escH(x.id)}"><span class="lb">${escH((x.brand?x.brand+" ":"")+x.name)}<small>${[x.alert.restock?(myCols(x).names[0]||"")+" 재입고":"",x.alert.price?"가격 인하":""].filter(Boolean).join(" · ")}</small></span><span class="val"></span></button>`).join("")}</div>`:`<p class="note">아직 없어요. 위시 옷을 열고 알림을 켜면 여기 모여요.</p>`;
     $("edBody").querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>{closeEd();if(typeof setPanel==="function")setPanel(false);openDetail(b.dataset.go)})},null)};
 $("alTest").onclick=()=>{const it=ITEMS.find(x=>x.kind==="wish"&&x.alert&&x.alert.restock)||ITEMS.find(x=>x.kind==="wish");if(!it)return;
-  const sz=myCols(it).names[0]||"",s=(it.sellers||[])[0];showNotif(sz?`${sz} 재입고`:"가격 인하",`${(it.brand?it.brand+" ":"")+it.name}${s?" · "+s.shop+" "+(s.price||""):""}`,it.id)};
+  const sz=myCols(it).names[0]||"",s=(it.sellers||[])[0];showNotif(sz?`${sz} 재입고`:"가격 인하",`${(it.brand?it.brand+" ":"")+it.name}${s?" · "+s.shop+" "+(opts.hidePrice?"":s.price||""):""}`,it.id)};
 function showNotif(title,body,id){let n=$("notif");if(!n){n=document.createElement("button");n.type="button";n.id="notif";n.className="notif";$("app").appendChild(n)}
   n.innerHTML=`<span class="nh"><i>A</i>아카이브 · 지금</span><b>${escH(title)}</b><span class="nb">${escH(body)}</span>`;n.onclick=()=>{n.classList.remove("on");if(typeof setPanel==="function")setPanel(false);openDetail(id)};
   requestAnimationFrame(()=>n.classList.add("on"));clearTimeout(showNotif.t);showNotif.t=setTimeout(()=>n.classList.remove("on"),5000)}
