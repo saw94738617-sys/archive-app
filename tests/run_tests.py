@@ -298,6 +298,17 @@ def run():
           const P=await window.archiveReadProduct('https://lg.example/product/p/3/');const c=P.chart||{cols:[],rows:[]};
           return [c.cols.join(','),(c.rows.find(r=>/부리/.test(r[0]))||[]).slice(1).join(','),c.rows.some(r=>/^[A-G]$/.test(r[0]))]}""")
         check("줄 이름이 기호인 표(F 포함) · 위 칸의 사이즈 L은 그대로", lg2, ["L,XL", "32,33", False])
+        ul = pg.evaluate("""async()=>{const legend='<p>A 어깨 / B 가슴 둘레 / C 밑단 / D 소매 길이 / E 소매 통 / F 소매 부리 / G 총장</p>';
+          const R=[['SIZE','A','B','C','D','E','F','G'],['L','51','118','128','62','45','32','96'],['XL','52.5','122','132','63','46.2','33','97']];
+          const U=r=>'<ul class="t">'+r.map(x=>'<li>'+x+'</li>').join('')+'</ul>';const pg=b=>'<html><head><meta property="og:title" content="코트"></head><body>'+b+'</body></html>';
+          const T=window.__testPages,H='https://ul.example/product/p/';
+          T[H+'1/']=pg('<div>'+R.map(U).join('')+'</div>'+legend);
+          T[H+'2/']=pg('<ul>'+R.map(r=>'<li>'+U(r)+'</li>').join('')+'</ul>'+legend);
+          T[H+'3/']=pg('<div>'+[['사이즈','S','M'],['총장','70','72'],['가슴 단면','55cm','57cm']].map(U).join('')+'</div>');
+          T[H+'4/']=pg('<div>'+[['총장','가슴','어깨'],['S','M','L'],['1','2','3']].map(U).join('')+'</div><div>'+[['홈','신상','가슴 넓은 옷'],['S','10','20']].map(r=>U(r).replace(/<li>(.*?)<\\/li>/g,'<li><a href="#">$1</a></li>')).join('')+'</div><div>'+[['번호','조회','추천'],['1','20','3'],['2','31','5']].map(U).join('')+'</div>');
+          const out=[];for(const i of [1,2,3,4]){const c=(await window.archiveReadProduct(H+i+'/')).chart;out.push(c?c.cols.join(',')+' | '+c.rows.map(r=>r.join(' ')).join(' / '):null)}return out}""")
+        coat = "L,XL | 총장 96 97 / 어깨 51 52.5 / 가슴 118 122 / 소매 62 63 / 밑단 128 132 / 소매 통 45 46.2 / 소매 부리 32 33"
+        check("목록(ul)으로 만든 사이즈표 · 싸인 목록 · 세로 목록 읽기 · 메뉴와 게시판 목록은 표로 안 봄", ul, [coat, coat, "S,M | 총장 70 72 / 가슴단면 55 57", None])
         fx = pg.evaluate("""()=>{const F=window.archiveFixSizeTok;const doc=new DOMParser().parseFromString('<ul><li data-option-name="46(S)" data-params="4518||0||||5^|^46(S)">46(S)</li><li data-option-name="48(M)" data-params="4519||0||||0^|^48(M)">48(M)</li></ul>','text/html');
           return [F('46(5)'),F('50(l)'),F('52(Xl)'),F('48(M)'),F('30(1)'),F('2024(5)x'),window.archiveGodoStock(doc)]}""")
         check("OCR 사이즈 글자 바로잡기 · 고도몰 모바일 옵션 재고", fx, ["46(S)", "50(L)", "52(XL)", "48(M)", "30(L)", "2024(5)x", {"46(S)": "in", "48(M)": "out"}])

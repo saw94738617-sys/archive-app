@@ -201,8 +201,10 @@ function withLegend(doc){let lg=null;try{lg=letterLegend(doc)}catch(e){}if(!lg||
   const firstCell=el=>{const c=el.closest("td,th,li,dt");return !!c&&!c.previousElementSibling&&clean(c.textContent)===clean(el.textContent)};
   const tblOf=el=>el.closest("table,ul,ol,dl")||d.body;const nFirst=new Map();
   d.body.querySelectorAll("td,th,li,dt").forEach(c=>{if(c.previousElementSibling||c.children.length)return;const t=clean(c.textContent);if(lg[t]){const k=tblOf(c);nFirst.set(k,(nFirst.get(k)||0)+1)}});
+  /* 머리줄이 'SIZE | A | B … F | G'면: 같은 줄에 헷갈리지 않는 기호가 3개 이상 있을 때 F도 이름으로 */
+  const headRow=new Set();d.body.querySelectorAll("tr").forEach(r=>{if([...r.children].filter(c=>{const t=clean(c.textContent);return lg[t]&&!LG_AMB.test(t)}).length>=3)headRow.add(r)});
   d.body.querySelectorAll("td,th,li,span,div,p,dt,dd").forEach(el=>{if(el.children.length)return;const t=clean(el.textContent);if(!lg[t])return;
-    if(LG_AMB.test(t)&&!(firstCell(el)&&(nFirst.get(tblOf(el))||0)>=3))return;el.textContent=lg[t];hit++});return hit>=2?d:doc}
+    if(LG_AMB.test(t)&&!(firstCell(el)&&(nFirst.get(tblOf(el))||0)>=3)&&!headRow.has(el.closest("tr")))return;el.textContent=lg[t];hit++});return hit>=2?d:doc}
 /* 캡처 · 사진에서 읽은 표에도 기호 안내 적용 (줄 이름이 기호면 치수 이름으로, 기호가 위 칸에 있으면 표를 돌려서) */
 function legendChart(c,text){const lg=legendFromText(text);if(!c||!lg)return c;const isL=t=>!!lg[String(t||"").trim()];
   if(c.cols.filter(isL).length>=3&&c.rows.filter(r=>!isL(r[0])).length>=1){const cols=c.rows.map(r=>r[0]);c={cols,rows:c.cols.map((k,j)=>[k,...c.rows.map(r=>r[j+1])])}}
@@ -212,7 +214,21 @@ window.archiveLegendChart=legendChart;
 /* 사진 글자 → 줄 단위 글 (위치로 묶은 줄 + 읽은 글 그대로) */
 function ocrLines(r){let a="";try{a=wordsToRows((r&&r.words)||[]).map(x=>x.join(" ")).join("\n")}catch(e){}return a+"\n"+((r&&r.text)||"")}
 window.archiveLetterLegend=letterLegend;
-function findChart(doc){doc=withLegend(doc);
+/* 표 대신 목록(ul · ol)으로 만든 사이즈표: 나란히 놓인 목록이 칸 수가 같고, 둘째 줄부터 첫 칸 뒤가 모두 숫자면 표로 바꿔서 읽어요
+   (링크 · 사진 · 버튼이 든 메뉴 목록은 빼요 · 목록이 li나 div에 하나씩 싸여 있어도 돼요) */
+function listTables(doc){if(!doc.body)return null;const d=doc.cloneNode(true),num=t=>/^\d+(?:[.,]\d+)?\s*(?:cm|mm)?$/i.test(t);
+  const unit=u=>{while(u.parentElement&&u.parentElement!==d.body&&u.parentElement.children.length===1)u=u.parentElement;return u};
+  const groups=[];let g=null;
+  for(const u of d.body.querySelectorAll("ul,ol")){const cells=[...u.children].map(c=>clean(c.textContent));
+    if(cells.length<3||cells.length>16||cells.some(t=>t.length>20)||u.querySelector("ul,ol,table,a,img,button,input,select"))continue;
+    const el=unit(u);if(g&&g.n===cells.length&&g.last.nextElementSibling===el){g.rows.push(cells);g.els.push(el);g.last=el}else groups.push(g={n:cells.length,rows:[cells],els:[el],last:el})}
+  let made=0;for(const x of groups){if(x.rows.length<2||x.rows[0].slice(1).some(num)||!x.rows.slice(1).every(r=>!!r[0]&&r.slice(1).every(t=>!t||num(t))&&r.slice(1).some(num)))continue;
+    const t=d.createElement("table");for(const r of x.rows){const tr=d.createElement("tr");for(const c of r){const td=d.createElement("td");td.textContent=c;tr.append(td)}t.append(tr)}
+    x.els[0].before(t);x.els.forEach(e=>e.remove());made++}
+  return made?d:null}
+/* 진짜 표와 글을 먼저 보고, 없을 때만 목록 모양을 봐요 */
+function findChart(doc){const c=findChart0(doc);if(c)return c;const d=listTables(doc);return d?findChart0(d):null}
+function findChart0(doc){doc=withLegend(doc);
   const SZ=/^(XX?S|XX?L|XXXL|[SML]|FREE|F|\d{1,3}(\.\d)?|[0-9]{2}\/[0-9]{2}|US ?\d+(\.5)?|EU ?\d+|JP ?\d+)$/i,LB=/(총장|기장|어깨|가슴|소매|허리|엉덩이|힙|허벅지|밑위|밑단|발|길이|너비|폭|높이|width|length|chest|shoulder|sleeve|waist|hip|thigh|rise|hem|inseam|着丈|総丈|肩幅|身幅|袖丈|ウエスト|ウェスト|ヒップ|股上|股下|ワタリ|わたり|裾幅|足長)/i;
   /* 사이즈마다 표가 따로 있는 쇼핑몰: '5' 글자 + [가슴 단면|59][총장|71] 표, '6' + 표 … → 하나로 합쳐요 */
   {const kv=[];const near=t=>{const c=t.querySelector("caption");if(c&&SZ.test(clean(c.textContent)))return clean(c.textContent);
